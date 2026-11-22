@@ -37,15 +37,18 @@ func TestNeonBuildRejectsOtherCloud(t *testing.T) {
 	}
 }
 
-func TestNeonBuildNeedsAPIKey(t *testing.T) {
-	t.Setenv("NEON_API_KEY", "")
+func TestNeonBuildNeedsAPIKeyAndOrgID(t *testing.T) {
 	t.Setenv("AWS_REGION", "us-west-2")
 	c, err := awscloud.New()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (neonRegistration{}).Build(c, nil); err == nil {
-		t.Fatal("Build returned no error without NEON_API_KEY")
+	for _, tc := range []struct{ apiKey, orgID string }{{"", "org-1"}, {"key", ""}} {
+		t.Setenv("NEON_API_KEY", tc.apiKey)
+		t.Setenv("NEON_ORG_ID", tc.orgID)
+		if _, err := (neonRegistration{}).Build(c, nil); err == nil {
+			t.Errorf("Build returned no error with NEON_API_KEY=%q NEON_ORG_ID=%q", tc.apiKey, tc.orgID)
+		}
 	}
 }
 
@@ -173,7 +176,7 @@ func TestNeonRestart(t *testing.T) {
 func newTestNeon(t *testing.T, fake *fakeNeon) *neonservice {
 	server := httptest.NewServer(fake.handler())
 	t.Cleanup(server.Close)
-	return &neonservice{client: server.Client(), baseURL: server.URL, region: "aws-us-west-2", pollInterval: time.Millisecond, cfg: neonConfig{apiKey: "key"}}
+	return &neonservice{client: server.Client(), baseURL: server.URL, region: "aws-us-west-2", pollInterval: time.Millisecond, cfg: neonConfig{apiKey: "key", orgID: "org-1"}}
 }
 
 // fakeNeon is an in-memory Neon API. Every project has one read-write
@@ -192,6 +195,10 @@ type fakeNeon struct {
 func (f *fakeNeon) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /projects", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("org_id") != "org-1" {
+			http.Error(w, `{"message":"org_id is required"}`, http.StatusBadRequest)
+			return
+		}
 		var projects []neonProject
 		for id, name := range f.projects {
 			if strings.Contains(name, r.URL.Query().Get("search")) {
@@ -203,6 +210,10 @@ func (f *fakeNeon) handler() http.Handler {
 	mux.HandleFunc("POST /projects", func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
+		if body["project"].(map[string]any)["org_id"] != "org-1" {
+			http.Error(w, `{"message":"org_id is required"}`, http.StatusBadRequest)
+			return
+		}
 		f.created = append(f.created, body)
 		if f.projects == nil {
 			f.projects = map[string]string{}

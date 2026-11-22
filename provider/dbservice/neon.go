@@ -60,6 +60,9 @@ func (neonRegistration) Build(c cloud.Cloud, tel *telemetry.Telemetry) (DBServic
 	if cfg.apiKey == "" {
 		return nil, errors.New("NEON_API_KEY is not set")
 	}
+	if cfg.orgID == "" {
+		return nil, errors.New("NEON_ORG_ID is not set")
+	}
 	region := awsCloud.Config().Region
 	if region == "" {
 		return nil, errors.New("AWS_REGION is not set")
@@ -78,7 +81,7 @@ func (neonRegistration) Build(c cloud.Cloud, tel *telemetry.Telemetry) (DBServic
 // neonConfig holds the Neon settings from the NEON_* environment.
 type neonConfig struct {
 	apiKey string
-	orgID  string // needed only with a personal API key
+	orgID  string
 }
 
 // loadNeonConfig reads NEON_API_KEY and NEON_ORG_ID into a neonConfig.
@@ -285,10 +288,7 @@ func (p *neonservice) SwitchoverReadiness(context.Context, provider.ClusterInfo)
 
 // findProject returns the project named name, or nil if there is none.
 func (p *neonservice) findProject(ctx context.Context, name string) (*neonProject, error) {
-	query := url.Values{"search": {name}}
-	if p.cfg.orgID != "" {
-		query.Set("org_id", p.cfg.orgID)
-	}
+	query := url.Values{"search": {name}, "org_id": {p.cfg.orgID}}
 	var listed struct {
 		Projects []neonProject `json:"projects"`
 	}
