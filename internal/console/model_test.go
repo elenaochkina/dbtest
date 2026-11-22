@@ -151,7 +151,7 @@ func TestRecoveryFormServicesFollowCloud(t *testing.T) {
 	}{
 		{[]string{"enter"}, []string{"docker"}},
 		{[]string{"up", "enter"}, []string{"alloydb", "cloudsql"}},
-		{[]string{"up", "up", "enter"}, []string{"aurora", "rds"}},
+		{[]string{"up", "up", "enter"}, []string{"aurora", "neon", "rds"}},
 	} {
 		_, current := startRecoveryWithKeys(t, test.keys...)
 		if options := current.form.options(); current.form.step != "database service" || !slices.Equal(options, test.options) {
@@ -166,8 +166,8 @@ func TestRecoveryFormDisruptionsAndDefaults(t *testing.T) {
 		options []string
 		want    string
 	}{
-		{[]string{"up", "up", "enter", "down", "enter", "enter"}, []string{"restart"}, "restart"},
-		{[]string{"up", "up", "enter", "down", "enter", "down", "enter"}, []string{"restart", "failover"}, "restart"},
+		{[]string{"up", "up", "enter", "down", "down", "enter", "enter"}, []string{"restart"}, "restart"},
+		{[]string{"up", "up", "enter", "down", "down", "enter", "down", "enter"}, []string{"restart", "failover"}, "restart"},
 		{[]string{"up", "up", "enter", "enter", "enter"}, []string{"restart", "crash"}, "crash"},
 		{[]string{"up", "up", "enter", "enter", "down", "enter"}, []string{"restart", "crash", "failover"}, "crash"},
 	} {
@@ -194,7 +194,7 @@ func TestRecoveryFormStartsAuroraFailover(t *testing.T) {
 }
 
 func TestRecoveryFormEscapeGoesBackThenCloses(t *testing.T) {
-	_, current := startRecoveryWithKeys(t, "up", "up", "enter", "down", "enter", "enter", "esc")
+	_, current := startRecoveryWithKeys(t, "up", "up", "enter", "down", "down", "enter", "enter", "esc")
 	if current.form.step != "high availability" {
 		t.Fatalf("step = %q, want high availability", current.form.step)
 	}
@@ -205,7 +205,7 @@ func TestRecoveryFormEscapeGoesBackThenCloses(t *testing.T) {
 }
 
 func TestRecoveryFormBackShowsCurrentChoice(t *testing.T) {
-	_, current := startRecoveryWithKeys(t, "up", "up", "enter", "down", "enter", "esc")
+	_, current := startRecoveryWithKeys(t, "up", "up", "enter", "down", "down", "enter", "esc")
 	if options := current.form.options(); current.form.step != "database service" || options[current.form.cursor] != "rds" {
 		t.Fatalf("step %q cursor on %q, want database service on rds", current.form.step, options[current.form.cursor])
 	}
