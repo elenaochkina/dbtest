@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/elenaochkina/dbtest/pgbench"
 	"github.com/elenaochkina/dbtest/probe"
 	"github.com/elenaochkina/dbtest/provider"
 	"github.com/elenaochkina/dbtest/state"
@@ -31,12 +30,6 @@ type SaveDowntimeInput struct {
 	Result     probe.Result
 	// DisruptedAt is when each disruption was applied, in order.
 	DisruptedAt []time.Time
-}
-
-// SaveResultInput persists one pgbench result.
-type SaveResultInput struct {
-	RunID  uuid.UUID
-	Result pgbench.Result
 }
 
 // SaveTPCCInput persists one measured TPROC-C run.
@@ -87,10 +80,6 @@ func (a *StateDBActivities) StartRun(ctx context.Context, input StartRunInput) (
 		return uuid.UUID{}, err
 	}
 	return run.ID, nil
-}
-
-func (a *StateDBActivities) SaveResult(ctx context.Context, input SaveResultInput) error {
-	return state.SaveBenchmarkResult(ctx, a.statePool, input.RunID, input.Result, a.tel)
 }
 
 func (a *StateDBActivities) EndRun(ctx context.Context, input EndRunInput) error {
