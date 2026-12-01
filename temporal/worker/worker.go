@@ -16,13 +16,11 @@ import (
 // activity registered. The activities use statePool and tel.
 func New(temporalClient client.Client, statePool *pgxpool.Pool, tel *telemetry.Telemetry) sdkworker.Worker {
 	w := sdkworker.New(temporalClient, dbtemporal.TaskQueue, sdkworker.Options{})
-	w.RegisterWorkflow(workflows.PgBenchWorkflow)
 	w.RegisterWorkflow(workflows.RecoveryWorkflow)
 	w.RegisterWorkflow(workflows.HammerDBWorkflow)
 	w.RegisterWorkflow(workflows.SearchWorkflow)
 	w.RegisterActivity(activities.NewStateDBActivities(statePool, tel))
 	w.RegisterActivity(activities.NewProviderActivities(tel))
-	w.RegisterActivity(activities.NewWorkloadActivities(tel))
 	w.RegisterActivity(activities.NewDurabilityActivities(tel))
 	w.RegisterActivity(activities.NewHarnessActivities(tel))
 	return w
