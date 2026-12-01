@@ -26,4 +26,4 @@ config.mk
 .DS_Store
 
 # Docs
-#docs/
+/docs/
