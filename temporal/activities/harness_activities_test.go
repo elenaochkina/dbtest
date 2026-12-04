@@ -43,9 +43,9 @@ func TestBenchSpec(t *testing.T) {
 	}
 }
 
-func TestTesterSpec(t *testing.T) {
+func TestSearchSpec(t *testing.T) {
 	spec := benchSpec(BenchContainerInput{
-		Image:      "dbtest/tester:dev",
+		Image:      "dbtest/bench:dev",
 		DSN:        "postgres://db",
 		Tool:       "hammerdb",
 		Warehouses: 32,
@@ -58,7 +58,7 @@ func TestTesterSpec(t *testing.T) {
 	want := []string{"search", "-dsn", "postgres://db", "-tool", "hammerdb", "-warehouses", "32", "-min-clients", "8", "-max-clients", "128",
 		"-resolution", "4", "-max-trials", "12", "-tolerance", "0.03", "-threshold", "0.95",
 		"-rampup", "1m0s", "-duration", "3m0s"}
-	if !slices.Equal(spec.Args, want) || !spec.SelfExits || spec.Image != "dbtest/tester:dev" {
+	if !slices.Equal(spec.Args, want) || !spec.SelfExits || spec.Image != "dbtest/bench:dev" {
 		t.Errorf("spec = %+v", spec)
 	}
 
@@ -68,7 +68,7 @@ func TestTesterSpec(t *testing.T) {
 	}
 }
 
-func TestParseTesterResult(t *testing.T) {
+func TestParseSearchResult(t *testing.T) {
 	out := []byte(`{"workload":"tpcc","phase":"trial","clients":8,"metrics":{"nopm":1000},"elapsed_s":240}
 {"workload":"tpcc","phase":"search","metrics":{"peak_clients":8},"trials":[{"clients":8,"metrics":{"nopm":1000},"elapsed_s":240},{"clients":8,"repeat":true,"metrics":{"nopm":990},"elapsed_s":240}],"elapsed_s":480,"aborted":false}
 `)

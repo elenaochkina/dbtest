@@ -30,7 +30,7 @@ var searchConfig = SearchWorkflowConfig{
 func TestSearchWorkflowBuildsThenSearches(t *testing.T) {
 	for tool, workload := range map[string]string{"hammerdb": "tpcc", "pgbench": "pgbench"} {
 		t.Run(tool, func(t *testing.T) {
-			runner := activities.ResolvedRunner{Name: harness.Docker, Images: harness.Images{Bench: "bench", Tester: "tester"}}
+			runner := activities.ResolvedRunner{Name: harness.Docker, Images: harness.Images{Bench: "bench"}}
 			env := databaseEnv(runner)
 			var started []activities.BenchContainerInput
 			env.OnActivity("StartBench", mock.Anything, mock.Anything).Return(

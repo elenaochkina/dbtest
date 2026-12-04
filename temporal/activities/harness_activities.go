@@ -59,7 +59,7 @@ type BenchContainerInput struct {
 	// address the worker uses.
 	DSN      string
 	Workload string // pgbench, warehouse or tpcc
-	// Tool is the tester's benchmark tool: hammerdb or pgbench.
+	// Tool is the search's benchmark tool: hammerdb or pgbench.
 	Tool string
 	Init bool // runs only the setup phase
 	// Scale sets how much data pgbench writes.
@@ -68,7 +68,7 @@ type BenchContainerInput struct {
 	Clients    int
 	Duration   time.Duration
 	RampUp     time.Duration
-	// Search runs the tester image's client search instead of one bench run.
+	// Search runs bench search instead of one bench run.
 	Search *search.Config
 }
 
@@ -80,11 +80,11 @@ type BenchResult struct {
 	ElapsedS float64            `json:"elapsed_s"`
 	Aborted  bool               `json:"aborted"`
 	Error    string             `json:"error,omitempty"`
-	// Trials holds the tester's timed runs.
+	// Trials holds the search's timed runs.
 	Trials []BenchTrial `json:"trials,omitempty"`
 }
 
-// BenchTrial is one timed run of a tester search.
+// BenchTrial is one timed run of a search.
 type BenchTrial struct {
 	Clients  int                `json:"clients"`
 	Repeat   bool               `json:"repeat,omitempty"`
@@ -384,7 +384,7 @@ func probeSpec(in ProbeInput) harness.Spec {
 
 func benchSpec(in BenchContainerInput) harness.Spec {
 	if in.Search != nil {
-		return testerSpec(in)
+		return searchSpec(in)
 	}
 	mode := "run"
 	if in.Init {
@@ -417,8 +417,8 @@ func benchSpec(in BenchContainerInput) harness.Spec {
 	}
 }
 
-// testerSpec runs bench's client search.
-func testerSpec(in BenchContainerInput) harness.Spec {
+// searchSpec runs bench's client search.
+func searchSpec(in BenchContainerInput) harness.Spec {
 	settings := in.Search
 	args := []string{"search", "-dsn", in.DSN, "-tool", in.Tool}
 	switch in.Tool {
