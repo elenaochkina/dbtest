@@ -32,7 +32,7 @@ func TestBenchSpec(t *testing.T) {
 		Duration: 10 * time.Minute,
 		RampUp:   2 * time.Minute,
 	})
-	want := []string{"-dsn", "postgres://db", "-workload", "tpcc", "-clients", "8", "-duration", "10m0s", "-rampup", "2m0s"}
+	want := []string{"run", "-dsn", "postgres://db", "-workload", "tpcc", "-clients", "8", "-duration", "10m0s", "-rampup", "2m0s"}
 	if !slices.Equal(spec.Args, want) || !spec.SelfExits {
 		t.Errorf("spec = %+v", spec)
 	}
@@ -43,9 +43,9 @@ func TestBenchSpec(t *testing.T) {
 	}
 }
 
-func TestTesterSpec(t *testing.T) {
+func TestSearchSpec(t *testing.T) {
 	spec := benchSpec(BenchContainerInput{
-		Image:      "dbtest/tester:dev",
+		Image:      "dbtest/bench:dev",
 		DSN:        "postgres://db",
 		Tool:       "hammerdb",
 		Warehouses: 32,
@@ -55,20 +55,20 @@ func TestTesterSpec(t *testing.T) {
 			MinClients: 8, MaxClients: 128, Resolution: 4, MaxTrials: 12, Tolerance: 0.03, Threshold: 0.95,
 		},
 	})
-	want := []string{"-dsn", "postgres://db", "-tool", "hammerdb", "-warehouses", "32", "-min-clients", "8", "-max-clients", "128",
+	want := []string{"search", "-dsn", "postgres://db", "-tool", "hammerdb", "-warehouses", "32", "-min-clients", "8", "-max-clients", "128",
 		"-resolution", "4", "-max-trials", "12", "-tolerance", "0.03", "-threshold", "0.95",
 		"-rampup", "1m0s", "-duration", "3m0s"}
-	if !slices.Equal(spec.Args, want) || !spec.SelfExits || spec.Image != "dbtest/tester:dev" {
+	if !slices.Equal(spec.Args, want) || !spec.SelfExits || spec.Image != "dbtest/bench:dev" {
 		t.Errorf("spec = %+v", spec)
 	}
 
-	spec = benchSpec(BenchContainerInput{DSN: "postgres://db", Tool: "pgbench", Warehouses: 32, Search: &search.Config{}})
-	if slices.Contains(spec.Args, "-warehouses") || !slices.Contains(spec.Args, "pgbench") {
-		t.Errorf("pgbench args = %v, want -tool pgbench without -warehouses", spec.Args)
+	spec = benchSpec(BenchContainerInput{DSN: "postgres://db", Tool: "pgbench", Scale: 200, Warehouses: 32, Search: &search.Config{}})
+	if slices.Contains(spec.Args, "-warehouses") || !slices.Contains(spec.Args, "pgbench") || !slices.Contains(spec.Args, "200") {
+		t.Errorf("pgbench args = %v, want -tool pgbench -scale 200 without -warehouses", spec.Args)
 	}
 }
 
-func TestParseTesterResult(t *testing.T) {
+func TestParseSearchResult(t *testing.T) {
 	out := []byte(`{"workload":"tpcc","phase":"trial","clients":8,"metrics":{"nopm":1000},"elapsed_s":240}
 {"workload":"tpcc","phase":"search","metrics":{"peak_clients":8},"trials":[{"clients":8,"metrics":{"nopm":1000},"elapsed_s":240},{"clients":8,"repeat":true,"metrics":{"nopm":990},"elapsed_s":240}],"elapsed_s":480,"aborted":false}
 `)

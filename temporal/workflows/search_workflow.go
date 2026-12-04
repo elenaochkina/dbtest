@@ -29,8 +29,8 @@ type SearchWorkflowConfig struct {
 
 // SearchWorkflow finds the client count with the most throughput on one
 // database: TPROC-C NOPM with hammerdb, TPC-B-like TPS with pgbench. It builds
-// the tool's tables with the bench image, runs the tester image's search, and
-// records each timed run and the search result.
+// the tool's tables with bench init, runs bench search, and records each timed
+// run and the search result.
 func SearchWorkflow(ctx workflow.Context, cfg SearchWorkflowConfig) error {
 	if err := cfg.Search.Validate(); err != nil {
 		return temporal.NewNonRetryableApplicationError(err.Error(), "InvalidConfig", nil)
@@ -64,10 +64,10 @@ func SearchWorkflow(ctx workflow.Context, cfg SearchWorkflowConfig) error {
 			return err
 		}
 
-		tester := activities.BenchContainerInput{
+		searcher := activities.BenchContainerInput{
 			Cloud:      cfg.Cloud,
 			Runner:     db.runner.Name,
-			Image:      db.runner.Images.Tester,
+			Image:      db.runner.Images.Bench,
 			Name:       "dbtest-" + cfg.Tool + "-search-" + db.runID.String(),
 			DSN:        build.DSN,
 			Tool:       cfg.Tool,
@@ -81,20 +81,20 @@ func SearchWorkflow(ctx workflow.Context, cfg SearchWorkflowConfig) error {
 		// duration and the tool's start and stop.
 		perRun := cfg.RampUp + cfg.Duration + 8*time.Minute
 		timeout := time.Duration(cfg.Search.MaxTrials+1)*perRun + 15*time.Minute
-		result, err := runBench(ctx, harn, tester, timeout)
+		result, err := runBench(ctx, harn, searcher, timeout)
 		if err != nil {
 			return err
 		}
 		if result.Phase != "search" || len(result.Trials) == 0 {
 			return temporal.NewNonRetryableApplicationError(
-				"tester ended without a search result", "BenchFailed", nil)
+				"bench ended without a search result", "BenchFailed", nil)
 		}
 
 		return workflow.ExecuteActivity(ctx, runs.SaveSearch, activities.SaveSearchInput{
 			RunID:            db.runID,
 			Provider:         cfg.Provider,
 			HighAvailability: cfg.Request.HighAvailability,
-			Search:           tester,
+			Search:           searcher,
 			Build:            built,
 			Result:           result,
 		}).Get(ctx, nil)

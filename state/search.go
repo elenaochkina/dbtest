@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// SearchRow is the result of one tester client search.
+// SearchRow is the result of one client search.
 type SearchRow struct {
 	Tool              string
 	Provider          string

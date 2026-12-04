@@ -2,16 +2,14 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/elenaochkina/dbtest/pgbench"
 )
 
 // newPgbench returns the tool for pgbench's built-in TPC-B-like script on
-// tables already built at dsn. prepare reads their scale factor.
-func newPgbench(dsn string) tool {
-	var scale int
+// tables of the given scale factor already built at dsn.
+func newPgbench(dsn string, scale int) tool {
 	return tool{
 		workload:   "tpcb-like",
 		throughput: "tps",
@@ -19,13 +17,6 @@ func newPgbench(dsn string) tool {
 		maxClients: 256,
 		rampUp:     30 * time.Second,
 		duration:   2 * time.Minute,
-		prepare: func(ctx context.Context) error {
-			var err error
-			if scale, err = pgbench.Scale(ctx, dsn); err != nil {
-				return fmt.Errorf("scale: %w", err)
-			}
-			return nil
-		},
 		maintain: func(ctx context.Context) (bool, error) {
 			return pgbench.Maintain(ctx, dsn)
 		},

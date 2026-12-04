@@ -43,14 +43,14 @@ type SaveTPCCInput struct {
 	Run              BenchResult         // nopm, tpm, latencies
 }
 
-// SaveSearchInput persists a tester search: its trials and its result.
+// SaveSearchInput persists a search: its trials and its result.
 type SaveSearchInput struct {
 	RunID            uuid.UUID
 	Provider         provider.DBServiceName
 	HighAvailability bool
 	Search           BenchContainerInput // tool, size, ramp-up, duration, search bounds
 	Build            BenchResult         // the build's elapsed_s
-	Result           BenchResult         // the tester's trials and peak, saturation, decline
+	Result           BenchResult         // the search's trials and peak, saturation, decline
 }
 
 // EndRunInput closes a runs row, recording whether the run passed.
