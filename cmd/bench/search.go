@@ -1,17 +1,8 @@
-// Command tester searches for the client count with the most throughput on a
-// database whose schema is already built: HammerDB TPROC-C with -tool
-// hammerdb, or pgbench's built-in TPC-B-like script with -tool pgbench.
-// Before each timed run it deletes the rows earlier runs added, vacuums and
-// analyzes the database and requests a checkpoint. It prints one JSON line
-// per timed run and a final JSON line with the search result. A SELECT 1
-// round-trip baseline, measured once before the first run, is added to every
-// run's metrics.
 package main
 
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -34,15 +25,15 @@ type tool struct {
 	maxClients int
 	rampUp     time.Duration
 	duration   time.Duration
-	// prepare runs once before the first trial.
+	// prepare, when set, runs once before the first trial.
 	prepare func(ctx context.Context) error
 	// maintain runs before each trial and reports whether CHECKPOINT ran.
 	maintain func(ctx context.Context) (bool, error)
 	run      func(ctx context.Context, clients int, rampUp, duration time.Duration) (map[string]float64, error)
 }
 
-// trial is one timed run in tester's output.
-type trial struct {
+// searchTrial is one timed run in search's output.
+type searchTrial struct {
 	Clients int `json:"clients"`
 	// Repeat marks the final drift run of a client count already tried.
 	Repeat   bool               `json:"repeat,omitempty"`
@@ -50,31 +41,36 @@ type trial struct {
 	ElapsedS float64            `json:"elapsed_s"`
 }
 
-// result is the final line, the contract between tester and the harness.
-type result struct {
+// searchResult is the final line, the contract between search and the harness.
+type searchResult struct {
 	Workload string             `json:"workload"`
 	Phase    string             `json:"phase"`
 	Metrics  map[string]float64 `json:"metrics,omitempty"`
-	Trials   []trial            `json:"trials"`
+	Trials   []searchTrial      `json:"trials"`
 	ElapsedS float64            `json:"elapsed_s"`
 	Aborted  bool               `json:"aborted"`
 	Error    string             `json:"error,omitempty"`
 }
 
-func main() {
-	dsn := flag.String("dsn", "", "target database DSN (required)")
-	toolName := flag.String("tool", "hammerdb", "benchmark tool: hammerdb or pgbench")
-	warehouses := flag.Int("warehouses", 32, "warehouses in the built schema, for hammerdb")
-	minClients := flag.Int("min-clients", 0, "fewest clients to try (default 8 for hammerdb, 1 for pgbench)")
-	maxClients := flag.Int("max-clients", 0, "most clients to try (default 128 for hammerdb, 256 for pgbench)")
-	resolution := flag.Int("resolution", 4, "client gap at which a bisection stops")
-	maxTrials := flag.Int("max-trials", 12, "most timed runs, not counting the drift run")
-	tolerance := flag.Float64("tolerance", 0.03, "throughput fraction within which two runs count as equal")
-	threshold := flag.Float64("threshold", 0.95, "fraction of peak throughput that marks saturation and decline")
-	rampUp := flag.Duration("rampup", 0, "warm-up before each measured run (default 1m for hammerdb, 30s for pgbench)")
-	duration := flag.Duration("duration", 0, "measured part of each run (default 3m for hammerdb, 2m for pgbench)")
-	maintenance := flag.Bool("maintenance", true, "delete rows added by earlier runs, then VACUUM ANALYZE and CHECKPOINT, before each run")
-	flag.Parse()
+// runSearch finds the client count with the most throughput on tables that
+// bench init built. It cleans the database before each run and prints one JSON
+// line per run, then the result.
+func runSearch(args []string) {
+	flags := flag.NewFlagSet("search", flag.ExitOnError)
+	dsn := flags.String("dsn", "", "target database DSN (required)")
+	toolName := flags.String("tool", "hammerdb", "benchmark tool: hammerdb or pgbench")
+	warehouses := flags.Int("warehouses", 32, "warehouses in the built schema, for hammerdb")
+	scale := flags.Int("scale", 1, "scale factor of the built tables, for pgbench")
+	minClients := flags.Int("min-clients", 0, "fewest clients to try (default 8 for hammerdb, 1 for pgbench)")
+	maxClients := flags.Int("max-clients", 0, "most clients to try (default 128 for hammerdb, 256 for pgbench)")
+	resolution := flags.Int("resolution", 4, "client gap at which a bisection stops")
+	maxTrials := flags.Int("max-trials", 12, "most timed runs, not counting the drift run")
+	tolerance := flags.Float64("tolerance", 0.03, "throughput fraction within which two runs count as equal")
+	threshold := flags.Float64("threshold", 0.95, "fraction of peak throughput that marks saturation and decline")
+	rampUp := flags.Duration("rampup", 0, "warm-up before each measured run (default 1m for hammerdb, 30s for pgbench)")
+	duration := flags.Duration("duration", 0, "measured part of each run (default 3m for hammerdb, 2m for pgbench)")
+	maintenance := flags.Bool("maintenance", true, "delete rows added by earlier runs, then VACUUM ANALYZE and CHECKPOINT, before each run")
+	flags.Parse(args)
 
 	if *dsn == "" {
 		slog.Error("-dsn is required")
@@ -85,7 +81,7 @@ func main() {
 	case "hammerdb":
 		tl = newHammerDB(*dsn, *warehouses)
 	case "pgbench":
-		tl = newPgbench(*dsn)
+		tl = newPgbench(*dsn, *scale)
 	default:
 		slog.Error("-tool must be hammerdb or pgbench", "tool", *toolName)
 		os.Exit(2)
@@ -106,7 +102,7 @@ func main() {
 		Threshold:  *threshold,
 	}
 	start := time.Now()
-	res := result{Workload: tl.workload, Phase: "search"}
+	res := searchResult{Workload: tl.workload, Phase: "search"}
 	baseline, err := hammerdb.RoundTrip(ctx, *dsn)
 	if err != nil {
 		res.Aborted = true
@@ -115,12 +111,14 @@ func main() {
 		slog.Error("baseline failed", "error", err)
 		os.Exit(1)
 	}
-	if err := tl.prepare(ctx); err != nil {
-		res.Aborted = true
-		res.Error = err.Error()
-		emit(res)
-		slog.Error("prepare failed", "error", err)
-		os.Exit(1)
+	if tl.prepare != nil {
+		if err := tl.prepare(ctx); err != nil {
+			res.Aborted = true
+			res.Error = err.Error()
+			emit(res)
+			slog.Error("prepare failed", "error", err)
+			os.Exit(1)
+		}
 	}
 	found, err := search.Run(ctx, cfg, func(ctx context.Context, clients int) (float64, error) {
 		maintenanceSeconds := 0.0
@@ -138,7 +136,7 @@ func main() {
 		if err != nil {
 			return 0, fmt.Errorf("%d clients: %w", clients, err)
 		}
-		current := trial{Clients: clients, Metrics: metrics, ElapsedS: time.Since(runStart).Seconds()}
+		current := searchTrial{Clients: clients, Metrics: metrics, ElapsedS: time.Since(runStart).Seconds()}
 		maps.Copy(current.Metrics, baseline)
 		if *maintenance {
 			current.Metrics["maintenance_s"] = maintenanceSeconds
@@ -150,7 +148,7 @@ func main() {
 		emit(struct {
 			Workload string `json:"workload"`
 			Phase    string `json:"phase"`
-			trial
+			searchTrial
 		}{tl.workload, "trial", current})
 		return metrics[tl.throughput], nil
 	})
@@ -175,14 +173,4 @@ func main() {
 		slog.Error("search failed", "error", err)
 		os.Exit(1)
 	}
-}
-
-// emit writes v to stdout as one JSON line. Logs go to stderr.
-func emit(v any) {
-	payload, err := json.Marshal(v)
-	if err != nil {
-		slog.Error("marshal result", "error", err)
-		return
-	}
-	fmt.Println(string(payload))
 }

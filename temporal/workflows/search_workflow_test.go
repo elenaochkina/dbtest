@@ -64,12 +64,12 @@ func TestSearchWorkflowBuildsThenSearches(t *testing.T) {
 			if len(started) != 2 {
 				t.Fatalf("started %d containers, want the build then the search", len(started))
 			}
-			build, tester := started[0], started[1]
+			build, searcher := started[0], started[1]
 			if build.Image != "bench" || !build.Init || build.Workload != workload || build.Scale != 200 {
 				t.Errorf("build = %+v, want the bench image building %s", build, workload)
 			}
-			if tester.Image != "tester" || tester.Tool != tool || tester.Search == nil {
-				t.Errorf("tester = %+v, want the tester image searching with %s", tester, tool)
+			if searcher.Image != "bench" || searcher.Tool != tool || searcher.Search == nil {
+				t.Errorf("searcher = %+v, want the bench image searching with %s", searcher, tool)
 			}
 			if saved.Build.ElapsedS != 90 || len(saved.Result.Trials) != 3 || saved.Search.Tool != tool {
 				t.Errorf("saved = %+v", saved)

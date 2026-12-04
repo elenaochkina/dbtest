@@ -32,7 +32,7 @@ func TestBenchSpec(t *testing.T) {
 		Duration: 10 * time.Minute,
 		RampUp:   2 * time.Minute,
 	})
-	want := []string{"-dsn", "postgres://db", "-workload", "tpcc", "-clients", "8", "-duration", "10m0s", "-rampup", "2m0s"}
+	want := []string{"run", "-dsn", "postgres://db", "-workload", "tpcc", "-clients", "8", "-duration", "10m0s", "-rampup", "2m0s"}
 	if !slices.Equal(spec.Args, want) || !spec.SelfExits {
 		t.Errorf("spec = %+v", spec)
 	}
@@ -55,16 +55,16 @@ func TestTesterSpec(t *testing.T) {
 			MinClients: 8, MaxClients: 128, Resolution: 4, MaxTrials: 12, Tolerance: 0.03, Threshold: 0.95,
 		},
 	})
-	want := []string{"-dsn", "postgres://db", "-tool", "hammerdb", "-warehouses", "32", "-min-clients", "8", "-max-clients", "128",
+	want := []string{"search", "-dsn", "postgres://db", "-tool", "hammerdb", "-warehouses", "32", "-min-clients", "8", "-max-clients", "128",
 		"-resolution", "4", "-max-trials", "12", "-tolerance", "0.03", "-threshold", "0.95",
 		"-rampup", "1m0s", "-duration", "3m0s"}
 	if !slices.Equal(spec.Args, want) || !spec.SelfExits || spec.Image != "dbtest/tester:dev" {
 		t.Errorf("spec = %+v", spec)
 	}
 
-	spec = benchSpec(BenchContainerInput{DSN: "postgres://db", Tool: "pgbench", Warehouses: 32, Search: &search.Config{}})
-	if slices.Contains(spec.Args, "-warehouses") || !slices.Contains(spec.Args, "pgbench") {
-		t.Errorf("pgbench args = %v, want -tool pgbench without -warehouses", spec.Args)
+	spec = benchSpec(BenchContainerInput{DSN: "postgres://db", Tool: "pgbench", Scale: 200, Warehouses: 32, Search: &search.Config{}})
+	if slices.Contains(spec.Args, "-warehouses") || !slices.Contains(spec.Args, "pgbench") || !slices.Contains(spec.Args, "200") {
+		t.Errorf("pgbench args = %v, want -tool pgbench -scale 200 without -warehouses", spec.Args)
 	}
 }
 

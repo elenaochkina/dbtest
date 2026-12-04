@@ -1,5 +1,11 @@
-// Command bench runs one workload against a database and prints the result as a
-// single JSON line.
+// Command bench builds a workload's tables, runs it once, or searches for the
+// client count with the most throughput:
+//
+//	bench init   -dsn … -workload pgbench -scale 200
+//	bench run    -dsn … -workload tpcc -warehouses 32 -clients 16
+//	bench search -dsn … -tool pgbench -min-clients 8 -max-clients 128
+//
+// It prints the result as a single JSON line.
 package main
 
 import (
@@ -30,15 +36,38 @@ type result struct {
 }
 
 func main() {
-	dsn := flag.String("dsn", "", "target database DSN (required)")
-	name := flag.String("workload", "pgbench", "workload name (pgbench, tpcc)")
-	initOnly := flag.Bool("init", false, "run only the workload's setup phase, then exit")
-	scale := flag.Int("scale", 1, "pgbench scale factor")
-	clients := flag.Int("clients", 4, "client count (pgbench clients, tpcc virtual users)")
-	duration := flag.Duration("duration", 30*time.Second, "how long the measured phase runs")
-	rampUp := flag.Duration("rampup", 2*time.Minute, "unmeasured phase before the measured one (tpcc ramp-up, pgbench warm-up)")
-	warehouses := flag.Int("warehouses", 5, "number of tpcc warehouses")
-	flag.Parse()
+	if len(os.Args) < 2 {
+		usage()
+	}
+	switch os.Args[1] {
+	case "init":
+		bench(os.Args[2:], true)
+	case "run":
+		bench(os.Args[2:], false)
+	case "search":
+		runSearch(os.Args[2:])
+	default:
+		usage()
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: bench init|run|search [flags]")
+	os.Exit(2)
+}
+
+// bench builds the workload's tables when initOnly is set, and runs it once
+// otherwise.
+func bench(args []string, initOnly bool) {
+	flags := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
+	dsn := flags.String("dsn", "", "target database DSN (required)")
+	name := flags.String("workload", "pgbench", "workload name (pgbench, tpcc)")
+	scale := flags.Int("scale", 1, "pgbench scale factor")
+	clients := flags.Int("clients", 4, "client count (pgbench clients, tpcc virtual users)")
+	duration := flags.Duration("duration", 30*time.Second, "how long the measured phase runs")
+	rampUp := flags.Duration("rampup", 2*time.Minute, "unmeasured phase before the measured one (tpcc ramp-up, pgbench warm-up)")
+	warehouses := flags.Int("warehouses", 5, "number of tpcc warehouses")
+	flags.Parse(args)
 
 	if *dsn == "" {
 		slog.Error("-dsn is required")
@@ -55,14 +84,14 @@ func main() {
 	)
 	switch *name {
 	case "pgbench":
-		res, err = runPgbench(ctx, *dsn, *initOnly, pgbench.Config{
+		res, err = runPgbench(ctx, *dsn, initOnly, pgbench.Config{
 			ScaleFactor: *scale,
 			Clients:     *clients,
 			WarmUp:      *rampUp,
 			Duration:    *duration,
 		})
 	case "tpcc":
-		res, err = runTPCC(ctx, *dsn, *initOnly, hammerdb.Config{
+		res, err = runTPCC(ctx, *dsn, initOnly, hammerdb.Config{
 			Warehouses: *warehouses,
 			Clients:    *clients,
 			RampUp:     *rampUp,
@@ -131,10 +160,10 @@ func runTPCC(ctx context.Context, dsn string, initOnly bool, cfg hammerdb.Config
 	return res, nil
 }
 
-// emit writes the result to stdout
+// emit writes v to stdout as one JSON line.
 // Every log line bench writes goes to stderr, where it cannot corrupt the result.
-func emit(res result) {
-	payload, err := json.Marshal(res)
+func emit(v any) {
+	payload, err := json.Marshal(v)
 	if err != nil {
 		slog.Error("marshal result", "error", err)
 		return

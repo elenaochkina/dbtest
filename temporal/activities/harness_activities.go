@@ -386,10 +386,11 @@ func benchSpec(in BenchContainerInput) harness.Spec {
 	if in.Search != nil {
 		return testerSpec(in)
 	}
-	args := []string{"-dsn", in.DSN}
+	mode := "run"
 	if in.Init {
-		args = append(args, "-init")
+		mode = "init"
 	}
+	args := []string{mode, "-dsn", in.DSN}
 	if in.Workload != "" {
 		args = append(args, "-workload", in.Workload)
 	}
@@ -416,12 +417,15 @@ func benchSpec(in BenchContainerInput) harness.Spec {
 	}
 }
 
-// testerSpec runs the tester image's client search.
+// testerSpec runs bench's client search.
 func testerSpec(in BenchContainerInput) harness.Spec {
 	settings := in.Search
-	args := []string{"-dsn", in.DSN, "-tool", in.Tool}
-	if in.Tool == "hammerdb" {
+	args := []string{"search", "-dsn", in.DSN, "-tool", in.Tool}
+	switch in.Tool {
+	case "hammerdb":
 		args = append(args, "-warehouses", strconv.Itoa(in.Warehouses))
+	case "pgbench":
+		args = append(args, "-scale", strconv.Itoa(in.Scale))
 	}
 	args = append(args,
 		"-min-clients", strconv.Itoa(settings.MinClients),
