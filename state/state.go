@@ -45,52 +45,6 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		return fmt.Errorf("migrate runs table: %w", err)
 	}
 
-	_, err = pool.Exec(ctx, `
-		CREATE TABLE IF NOT EXISTS checkpoints (
-			id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-			run_id      UUID        NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
-			name        TEXT        NOT NULL,
-			row_count   BIGINT      NOT NULL,
-			stock_sum   BIGINT      NOT NULL,
-			captured_at TIMESTAMPTZ NOT NULL DEFAULT now()
-		)
-	`)
-	if err != nil {
-		return fmt.Errorf("migrate checkpoints table: %w", err)
-	}
-
-	_, err = pool.Exec(ctx, `
-		CREATE TABLE IF NOT EXISTS benchmark_results (
-			id                UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-			run_id            UUID        NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
-			provider          TEXT        NOT NULL,
-			tps               FLOAT8      NOT NULL,
-			latency_avg_ms    FLOAT8      NOT NULL,
-			latency_stddev_ms FLOAT8      NOT NULL,
-			scale_factor      INT         NOT NULL,
-			clients           INT         NOT NULL,
-			duration_seconds  FLOAT8      NOT NULL,
-			created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
-		)
-	`)
-	if err != nil {
-		return fmt.Errorf("migrate benchmark_results table: %w", err)
-	}
-
-	_, err = pool.Exec(ctx, `
-		CREATE TABLE IF NOT EXISTS fingerprints (
-			id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-			run_id      UUID        NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
-			name        TEXT        NOT NULL,
-			table_name  TEXT        NOT NULL,
-			digest      TEXT        NOT NULL,
-			captured_at TIMESTAMPTZ NOT NULL DEFAULT now()
-		)
-	`)
-	if err != nil {
-		return fmt.Errorf("migrate fingerprints table: %w", err)
-	}
-
 	// probe_interval_ms is the resolution of the two downtime figures, so rows
 	// recorded at different intervals are not comparable and the query has to be
 	// able to tell. UNIQUE (run_id, repetition) makes a retried insert a no-op.

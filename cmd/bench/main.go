@@ -15,12 +15,11 @@ import (
 	"time"
 
 	"github.com/elenaochkina/dbtest/hammerdb"
-	"github.com/elenaochkina/dbtest/workload"
+	"github.com/elenaochkina/dbtest/pgbench"
 )
 
-// result is the contract between bench and the harness. Metrics comes straight
-// from workload.Result.Metrics(), so bench stays workload-agnostic — it never
-// needs to know what TPS is.
+// result is the contract between bench and the harness. Metrics comes from the
+// tool's Result.Metrics().
 type result struct {
 	Workload string             `json:"workload"`
 	Phase    string             `json:"phase"` // "init" or "run"
@@ -32,14 +31,13 @@ type result struct {
 
 func main() {
 	dsn := flag.String("dsn", "", "target database DSN (required)")
-	name := flag.String("workload", "pgbench", "workload name (pgbench, warehouse, tpcc)")
+	name := flag.String("workload", "pgbench", "workload name (pgbench, tpcc)")
 	initOnly := flag.Bool("init", false, "run only the workload's setup phase, then exit")
 	scale := flag.Int("scale", 1, "pgbench scale factor")
 	clients := flag.Int("clients", 4, "client count (pgbench clients, tpcc virtual users)")
 	duration := flag.Duration("duration", 30*time.Second, "how long the measured phase runs")
-	rampUp := flag.Duration("rampup", 2*time.Minute, "tpcc ramp-up before the measured phase")
-	seed := flag.Int64("seed", 42, "random seed for warehouse data")
-	warehouses := flag.Int("warehouses", 5, "number of warehouses (warehouse, tpcc)")
+	rampUp := flag.Duration("rampup", 2*time.Minute, "unmeasured phase before the measured one (tpcc ramp-up, pgbench warm-up)")
+	warehouses := flag.Int("warehouses", 5, "number of tpcc warehouses")
 	flag.Parse()
 
 	if *dsn == "" {
@@ -51,27 +49,28 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	cfg := workload.Config{
-		Seed:        *seed,
-		Warehouses:  *warehouses,
-		ScaleFactor: *scale,
-		Clients:     *clients,
-		Duration:    *duration,
-	}
-
 	var (
 		res result
 		err error
 	)
-	if *name == "tpcc" {
+	switch *name {
+	case "pgbench":
+		res, err = runPgbench(ctx, *dsn, *initOnly, pgbench.Config{
+			ScaleFactor: *scale,
+			Clients:     *clients,
+			WarmUp:      *rampUp,
+			Duration:    *duration,
+		})
+	case "tpcc":
 		res, err = runTPCC(ctx, *dsn, *initOnly, hammerdb.Config{
 			Warehouses: *warehouses,
 			Clients:    *clients,
 			RampUp:     *rampUp,
 			Duration:   *duration,
 		})
-	} else {
-		res, err = run(ctx, *dsn, workload.WorkloadName(*name), *initOnly, cfg)
+	default:
+		res = result{Workload: *name}
+		err = fmt.Errorf("unknown workload %q; want pgbench or tpcc", *name)
 	}
 	// The result line is printed on every path, including failure.
 	if err != nil {
@@ -85,39 +84,24 @@ func main() {
 	}
 }
 
-// run resolves the workload and executes one phase of it.
-func run(ctx context.Context, dsn string, name workload.WorkloadName, initOnly bool, cfg workload.Config) (res result, err error) {
-	res = result{Workload: string(name), Phase: "run"}
+// runPgbench creates the pgbench tables, or runs the built-in TPC-B-like script.
+func runPgbench(ctx context.Context, dsn string, initOnly bool, cfg pgbench.Config) (res result, err error) {
+	res = result{Workload: "pgbench", Phase: "run"}
 	if initOnly {
 		res.Phase = "init"
-	}
-
-	w, err := workload.New(name, cfg)
-	if err != nil {
-		return res, err
 	}
 
 	start := time.Now()
 	defer func() { res.ElapsedS = time.Since(start).Seconds() }()
 
 	if initOnly {
-		// A workload with no setup phase is not an error — there is simply
-		// nothing to do.
-		init, ok := w.(workload.Initializer)
-		if !ok {
-			slog.Info("workload has no setup phase", "workload", name)
-			return res, nil
-		}
-		return res, init.Initialize(ctx, dsn, nil)
+		return res, pgbench.Initialize(ctx, dsn, cfg)
 	}
-
-	out, err := w.Run(ctx, dsn, nil)
+	out, err := pgbench.Run(ctx, dsn, cfg, nil)
 	if err != nil {
 		return res, err
 	}
-	if out != nil {
-		res.Metrics = out.Metrics()
-	}
+	res.Metrics = out.Metrics()
 	return res, nil
 }
 
