@@ -17,12 +17,13 @@ import (
 	"time"
 
 	"github.com/elenaochkina/dbtest/telemetry"
+	"github.com/jackc/pgx/v5"
 )
 
 // Config holds the parameters for a pgbench run.
 type Config struct {
-	ScaleFactor int
-	Clients     int
+	Workload Workload
+	Clients  int
 	// Threads is pgbench's worker thread count. 0 uses one thread per CPU, at
 	// most one per client.
 	Threads int
@@ -32,22 +33,43 @@ type Config struct {
 	Provider string // label for metrics and logs only — does not affect pgbench behavior
 }
 
-// Initialize runs `pgbench -i -s <ScaleFactor> <dsn>`, creating and populating
-// the pgbench tables in the target database.
-func Initialize(ctx context.Context, dsn string, cfg Config) error {
-	out, err := exec.CommandContext(ctx,
-		"pgbench", "-i", "-s", strconv.Itoa(cfg.ScaleFactor), dsn,
-	).CombinedOutput()
+// Initialize builds the workload's tables at dsn. For tpcb-like it runs
+// `pgbench -i -s <scale>`. For a folder it runs schema.sql and load.sql in one
+// transaction, then VACUUM ANALYZE on the database.
+func Initialize(ctx context.Context, dsn string, workload Workload) error {
+	if workload.files == nil {
+		out, err := exec.CommandContext(ctx,
+			"pgbench", "-i", "-s", strconv.Itoa(workload.Variables["scale"]), dsn,
+		).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("pgbench initialize: %w\n%s", err, out)
+		}
+		return nil
+	}
+
+	dir, err := workload.writeFiles()
 	if err != nil {
-		return fmt.Errorf("pgbench initialize: %w\n%s", err, out)
+		return fmt.Errorf("pgbench initialize: %w", err)
+	}
+	defer os.RemoveAll(dir)
+	if err := workload.psql(ctx, dsn, dir, "schema.sql", "load.sql"); err != nil {
+		return fmt.Errorf("pgbench initialize %s: %w", workload.Name, err)
+	}
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(ctx)
+	if _, err := conn.Exec(ctx, "VACUUM ANALYZE"); err != nil {
+		return fmt.Errorf("pgbench initialize %s: %w", workload.Name, err)
 	}
 	return nil
 }
 
-// Run executes the built-in TPC-B-like script against dsn for WarmUp plus
-// Duration with prepared statements, -P 5 progress and a 5% transaction log
-// sample. TPS is the mean of the progress intervals after WarmUp, and latency
-// comes from the sampled transactions that started after WarmUp.
+// Run executes the workload's scripts against dsn for WarmUp plus Duration
+// with -P 5 progress and a 5% transaction log sample. TPS is the mean of the
+// progress intervals after WarmUp, and latency comes from the sampled
+// transactions that started after WarmUp.
 func Run(ctx context.Context, dsn string, cfg Config, tel *telemetry.Telemetry) (Result, error) {
 	threads := cfg.Threads
 	if threads == 0 {
@@ -60,17 +82,23 @@ func Run(ctx context.Context, dsn string, cfg Config, tel *telemetry.Telemetry) 
 	}
 	defer os.RemoveAll(logDir)
 	prefix := filepath.Join(logDir, "pgbench_log")
-	out, err := exec.CommandContext(ctx,
-		"pgbench",
+	dir, err := cfg.Workload.writeFiles()
+	if err != nil {
+		return Result{}, fmt.Errorf("pgbench run: %w", err)
+	}
+	if dir != "" {
+		defer os.RemoveAll(dir)
+	}
+	args := []string{
 		"-c", strconv.Itoa(cfg.Clients),
 		"-j", strconv.Itoa(threads),
 		"-T", strconv.Itoa(int((cfg.WarmUp + cfg.Duration).Seconds())),
-		"-M", "prepared",
 		"-P", "5",
 		"-l", "--sampling-rate", "0.05", "--log-prefix", prefix,
 		"--no-vacuum",
-		dsn,
-	).CombinedOutput()
+	}
+	args = append(args, cfg.Workload.arguments(dir)...)
+	out, err := exec.CommandContext(ctx, "pgbench", append(args, dsn)...).CombinedOutput()
 	if err != nil {
 		return Result{}, fmt.Errorf("pgbench run: %w\n%s", err, out)
 	}
@@ -93,7 +121,6 @@ func Run(ctx context.Context, dsn string, cfg Config, tel *telemetry.Telemetry) 
 		LatencyP50Ms: percentile(latencies, 0.50),
 		LatencyP95Ms: percentile(latencies, 0.95),
 		LatencyP99Ms: percentile(latencies, 0.99),
-		ScaleFactor:  cfg.ScaleFactor,
 		Clients:      cfg.Clients,
 		Threads:      threads,
 		Duration:     cfg.Duration,

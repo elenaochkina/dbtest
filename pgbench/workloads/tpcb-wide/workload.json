@@ -1,0 +1,8 @@
+{
+  "description": "pgbench's TPC-B-like transaction over more branch and teller rows than the built-in script",
+  "scripts": [
+    {"file": "transaction.sql", "weight": 1}
+  ],
+  "variables": {"accounts": 20000000, "branches": 5000, "tellers": 50000},
+  "protocol": "prepared"
+}

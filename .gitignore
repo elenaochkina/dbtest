@@ -27,3 +27,6 @@ config.mk
 
 # Docs
 /docs/
+
+# Client workloads
+/pgbench/workloads/local/
