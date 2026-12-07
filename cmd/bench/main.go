@@ -2,8 +2,9 @@
 // client count with the most throughput:
 //
 //	bench init   -dsn … -workload pgbench -scale 200
+//	bench init   -dsn … -workload pgbench -pgbench-workload local/shop -var customers=1000000
 //	bench run    -dsn … -workload tpcc -warehouses 32 -clients 16
-//	bench search -dsn … -tool pgbench -min-clients 8 -max-clients 128
+//	bench search -dsn … -tool pgbench -pgbench-workload tpcb-wide -min-clients 8 -max-clients 128
 //
 // It prints the result as a single JSON line.
 package main
@@ -27,12 +28,16 @@ import (
 // result is the contract between bench and the harness. Metrics comes from the
 // tool's Result.Metrics().
 type result struct {
-	Workload string             `json:"workload"`
-	Phase    string             `json:"phase"` // "init" or "run"
-	Metrics  map[string]float64 `json:"metrics,omitempty"`
-	ElapsedS float64            `json:"elapsed_s"`
-	Aborted  bool               `json:"aborted"`
-	Error    string             `json:"error,omitempty"`
+	Workload string `json:"workload"`
+	// WorkloadHash identifies a pgbench workload folder's files, and
+	// WorkloadVariables are the variables it ran with.
+	WorkloadHash      string             `json:"workload_hash,omitempty"`
+	WorkloadVariables map[string]int     `json:"workload_variables,omitempty"`
+	Phase             string             `json:"phase"` // "init" or "run"
+	Metrics           map[string]float64 `json:"metrics,omitempty"`
+	ElapsedS          float64            `json:"elapsed_s"`
+	Aborted           bool               `json:"aborted"`
+	Error             string             `json:"error,omitempty"`
 }
 
 func main() {
@@ -57,16 +62,19 @@ func usage() {
 }
 
 // bench builds the workload's tables when initOnly is set, and runs it once
-// otherwise.
 func bench(args []string, initOnly bool) {
 	flags := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
 	dsn := flags.String("dsn", "", "target database DSN (required)")
 	name := flags.String("workload", "pgbench", "workload name (pgbench, tpcc)")
-	scale := flags.Int("scale", 1, "pgbench scale factor")
+	scale := flags.Int("scale", 1, "pgbench scale factor, for tpcb-like")
+	pgbenchWorkload := flags.String("pgbench-workload", "tpcb-like", "pgbench workload: tpcb-like or a folder under pgbench/workloads")
+	vars := workloadVariables{}
+	flags.Var(vars, "var", "pgbench workload variable name=value; repeatable")
 	clients := flags.Int("clients", 4, "client count (pgbench clients, tpcc virtual users)")
 	duration := flags.Duration("duration", 30*time.Second, "how long the measured phase runs")
 	rampUp := flags.Duration("rampup", 2*time.Minute, "unmeasured phase before the measured one (tpcc ramp-up, pgbench warm-up)")
 	warehouses := flags.Int("warehouses", 5, "number of tpcc warehouses")
+	maintenance := flags.Bool("maintenance", true, "for a pgbench run, restore the starting data, then VACUUM ANALYZE and CHECKPOINT, before measuring")
 	flags.Parse(args)
 
 	if *dsn == "" {
@@ -84,7 +92,7 @@ func bench(args []string, initOnly bool) {
 	)
 	switch *name {
 	case "pgbench":
-		res, err = runPgbench(ctx, *dsn, initOnly, map[string]int{"scale": *scale}, pgbench.Config{
+		res, err = runPgbench(ctx, *dsn, initOnly, *maintenance, *pgbenchWorkload, pgbenchVariables(*pgbenchWorkload, *scale, vars), pgbench.Config{
 			Clients:  *clients,
 			WarmUp:   *rampUp,
 			Duration: *duration,
@@ -112,8 +120,9 @@ func bench(args []string, initOnly bool) {
 	}
 }
 
-// runPgbench creates the pgbench tables, or runs the built-in TPC-B-like script.
-func runPgbench(ctx context.Context, dsn string, initOnly bool, variables map[string]int, cfg pgbench.Config) (res result, err error) {
+// runPgbench builds the named pgbench workload's tables, or runs it once,
+// after maintenance when it is set.
+func runPgbench(ctx context.Context, dsn string, initOnly, maintenance bool, name string, overrides map[string]int, cfg pgbench.Config) (res result, err error) {
 	res = result{Workload: "pgbench", Phase: "run"}
 	if initOnly {
 		res.Phase = "init"
@@ -122,17 +131,35 @@ func runPgbench(ctx context.Context, dsn string, initOnly bool, variables map[st
 	start := time.Now()
 	defer func() { res.ElapsedS = time.Since(start).Seconds() }()
 
-	if cfg.Workload, err = pgbench.LoadWorkload("tpcb-like", variables); err != nil {
+	if cfg.Workload, err = pgbench.LoadWorkload(name, overrides); err != nil {
 		return res, err
 	}
+	res.WorkloadHash = cfg.Workload.Hash
+	res.WorkloadVariables = cfg.Workload.Variables
 	if initOnly {
 		return res, pgbench.Initialize(ctx, dsn, cfg.Workload)
+	}
+	baseline, err := hammerdb.RoundTrip(ctx, dsn)
+	if err != nil {
+		return res, fmt.Errorf("select 1 baseline: %w", err)
+	}
+	maintenanceSeconds := 0.0
+	if maintenance {
+		maintenanceStart := time.Now()
+		if _, err := pgbench.Maintain(ctx, dsn, cfg.Workload); err != nil {
+			return res, fmt.Errorf("maintenance: %w", err)
+		}
+		maintenanceSeconds = time.Since(maintenanceStart).Seconds()
 	}
 	out, err := pgbench.Run(ctx, dsn, cfg, nil)
 	if err != nil {
 		return res, err
 	}
 	res.Metrics = out.Metrics()
+	maps.Copy(res.Metrics, baseline)
+	if maintenance {
+		res.Metrics["maintenance_s"] = maintenanceSeconds
+	}
 	return res, nil
 }
 

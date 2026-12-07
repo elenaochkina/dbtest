@@ -2,17 +2,55 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/elenaochkina/dbtest/pgbench"
 )
 
-// newPgbench returns the tool for pgbench's built-in TPC-B-like script on
-// tables of the given scale factor already built at dsn.
-func newPgbench(dsn string, scale int) tool {
+// workloadVariables is a repeatable -var name=value flag:
+type workloadVariables map[string]int
+
+func (v workloadVariables) String() string {
+	var pairs []string
+	for _, name := range slices.Sorted(maps.Keys(v)) {
+		pairs = append(pairs, fmt.Sprintf("%s=%d", name, v[name]))
+	}
+	return strings.Join(pairs, ",")
+}
+
+func (v workloadVariables) Set(text string) error {
+	name, value, ok := strings.Cut(text, "=")
+	if !ok || name == "" {
+		return fmt.Errorf("want name=value, got %q", text)
+	}
+	number, err := strconv.Atoi(value)
+	if err != nil {
+		return fmt.Errorf("variable %s: %w", name, err)
+	}
+	v[name] = number
+	return nil
+}
+
+// pgbenchVariables returns the values that overwrite the workload's default variables.
+func pgbenchVariables(workload string, scale int, vars workloadVariables) map[string]int {
+	overrides := maps.Clone(vars)
+	if _, ok := overrides["scale"]; workload == "tpcb-like" && !ok {
+		overrides["scale"] = scale
+	}
+	return overrides
+}
+
+// newPgbench returns the benchmarkTool that is used to run a pgbench workload at dsn.
+// The workload's tables must already exist.
+func newPgbench(dsn, name string, overrides map[string]int) benchmarkTool {
 	var workload pgbench.Workload
-	return tool{
-		workload:   "tpcb-like",
+	return benchmarkTool{
+		workload:   name,
 		throughput: "tps",
 		minClients: 1,
 		maxClients: 256,
@@ -20,7 +58,7 @@ func newPgbench(dsn string, scale int) tool {
 		duration:   2 * time.Minute,
 		prepare: func(ctx context.Context) error {
 			var err error
-			workload, err = pgbench.LoadWorkload("tpcb-like", map[string]int{"scale": scale})
+			workload, err = pgbench.LoadWorkload(name, overrides)
 			return err
 		},
 		maintain: func(ctx context.Context) (bool, error) {

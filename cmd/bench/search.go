@@ -16,10 +16,8 @@ import (
 	"github.com/elenaochkina/dbtest/hammerdb"
 )
 
-// tool is one benchmark tool's part of the search. The client and duration
-// fields are its flag defaults.
-type tool struct {
-	workload   string // label of every output line
+type benchmarkTool struct {
+	workload   string
 	throughput string // the trial metric the search maximizes
 	minClients int
 	maxClients int
@@ -32,7 +30,6 @@ type tool struct {
 	run      func(ctx context.Context, clients int, rampUp, duration time.Duration) (map[string]float64, error)
 }
 
-// searchTrial is one timed run in search's output.
 type searchTrial struct {
 	Clients int `json:"clients"`
 	// Repeat marks the final drift run of a client count already tried.
@@ -60,7 +57,10 @@ func runSearch(args []string) {
 	dsn := flags.String("dsn", "", "target database DSN (required)")
 	toolName := flags.String("tool", "hammerdb", "benchmark tool: hammerdb or pgbench")
 	warehouses := flags.Int("warehouses", 32, "warehouses in the built schema, for hammerdb")
-	scale := flags.Int("scale", 1, "scale factor of the built tables, for pgbench")
+	scale := flags.Int("scale", 1, "scale factor of the built tables, for pgbench tpcb-like")
+	pgbenchWorkload := flags.String("pgbench-workload", "tpcb-like", "pgbench workload: tpcb-like or a folder under pgbench/workloads")
+	vars := workloadVariables{}
+	flags.Var(vars, "var", "pgbench workload variable name=value; repeatable")
 	minClients := flags.Int("min-clients", 0, "fewest clients to try (default 8 for hammerdb, 1 for pgbench)")
 	maxClients := flags.Int("max-clients", 0, "most clients to try (default 128 for hammerdb, 256 for pgbench)")
 	resolution := flags.Int("resolution", 4, "client gap at which a bisection stops")
@@ -76,33 +76,33 @@ func runSearch(args []string) {
 		slog.Error("-dsn is required")
 		os.Exit(2)
 	}
-	var tl tool
+	var benchmark benchmarkTool
 	switch *toolName {
 	case "hammerdb":
-		tl = newHammerDB(*dsn, *warehouses)
+		benchmark = newHammerDB(*dsn, *warehouses)
 	case "pgbench":
-		tl = newPgbench(*dsn, *scale)
+		benchmark = newPgbench(*dsn, *pgbenchWorkload, pgbenchVariables(*pgbenchWorkload, *scale, vars))
 	default:
 		slog.Error("-tool must be hammerdb or pgbench", "tool", *toolName)
 		os.Exit(2)
 	}
-	*rampUp = cmp.Or(*rampUp, tl.rampUp)
-	*duration = cmp.Or(*duration, tl.duration)
+	*rampUp = cmp.Or(*rampUp, benchmark.rampUp)
+	*duration = cmp.Or(*duration, benchmark.duration)
 
 	// SIGTERM is how a container is asked to stop.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	cfg := search.Config{
-		MinClients: cmp.Or(*minClients, tl.minClients),
-		MaxClients: cmp.Or(*maxClients, tl.maxClients),
+		MinClients: cmp.Or(*minClients, benchmark.minClients),
+		MaxClients: cmp.Or(*maxClients, benchmark.maxClients),
 		Resolution: *resolution,
 		MaxTrials:  *maxTrials,
 		Tolerance:  *tolerance,
 		Threshold:  *threshold,
 	}
 	start := time.Now()
-	res := searchResult{Workload: tl.workload, Phase: "search"}
+	res := searchResult{Workload: benchmark.workload, Phase: "search"}
 	baseline, err := hammerdb.RoundTrip(ctx, *dsn)
 	if err != nil {
 		res.Aborted = true
@@ -111,8 +111,8 @@ func runSearch(args []string) {
 		slog.Error("baseline failed", "error", err)
 		os.Exit(1)
 	}
-	if tl.prepare != nil {
-		if err := tl.prepare(ctx); err != nil {
+	if benchmark.prepare != nil {
+		if err := benchmark.prepare(ctx); err != nil {
 			res.Aborted = true
 			res.Error = err.Error()
 			emit(res)
@@ -124,7 +124,7 @@ func runSearch(args []string) {
 		maintenanceSeconds := 0.0
 		if *maintenance {
 			maintenanceStart := time.Now()
-			checkpointed, err := tl.maintain(ctx)
+			checkpointed, err := benchmark.maintain(ctx)
 			if err != nil {
 				return 0, fmt.Errorf("maintenance before %d clients: %w", clients, err)
 			}
@@ -132,7 +132,7 @@ func runSearch(args []string) {
 			slog.Info("maintenance done", "clients", clients, "seconds", maintenanceSeconds, "checkpoint", checkpointed)
 		}
 		runStart := time.Now()
-		metrics, err := tl.run(ctx, clients, *rampUp, *duration)
+		metrics, err := benchmark.run(ctx, clients, *rampUp, *duration)
 		if err != nil {
 			return 0, fmt.Errorf("%d clients: %w", clients, err)
 		}
@@ -149,17 +149,17 @@ func runSearch(args []string) {
 			Workload string `json:"workload"`
 			Phase    string `json:"phase"`
 			searchTrial
-		}{tl.workload, "trial", current})
-		return metrics[tl.throughput], nil
+		}{benchmark.workload, "trial", current})
+		return metrics[benchmark.throughput], nil
 	})
 	res.ElapsedS = time.Since(start).Seconds()
 	if found.PeakClients > 0 {
 		res.Metrics = map[string]float64{
-			"peak_clients":          float64(found.PeakClients),
-			"peak_" + tl.throughput: found.PeakThroughput,
-			"saturation_clients":    float64(found.SaturationClients),
-			"decline_clients":       float64(found.DeclineClients),
-			"drift":                 found.Drift,
+			"peak_clients":                 float64(found.PeakClients),
+			"peak_" + benchmark.throughput: found.PeakThroughput,
+			"saturation_clients":           float64(found.SaturationClients),
+			"decline_clients":              float64(found.DeclineClients),
+			"drift":                        found.Drift,
 		}
 		maps.Copy(res.Metrics, baseline)
 	}
