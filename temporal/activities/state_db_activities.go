@@ -43,6 +43,17 @@ type SaveTPCCInput struct {
 	Run              BenchResult         // nopm, tpm, latencies
 }
 
+// SavePgbenchInput persists one pgbench run.
+type SavePgbenchInput struct {
+	RunID            uuid.UUID
+	Provider         provider.DBServiceName
+	HighAvailability bool
+	Repetition       int
+	Bench            BenchContainerInput // workload, variables, clients, ramp-up, duration
+	Build            BenchResult         // the build's elapsed_s
+	Run              BenchResult         // tps, latencies, workload hash and variables
+}
+
 // SaveSearchInput persists a search: its trials and its result.
 type SaveSearchInput struct {
 	RunID            uuid.UUID
@@ -95,6 +106,28 @@ func (a *StateDBActivities) SaveTPCCResult(ctx context.Context, input SaveTPCCIn
 	row.Repetition = input.Repetition
 	row.VirtualUsers = input.Bench.Clients
 	return state.SaveTPCCResult(ctx, a.statePool, input.RunID, row)
+}
+
+// SavePgbenchResult writes one measured pgbench run.
+func (a *StateDBActivities) SavePgbenchResult(ctx context.Context, input SavePgbenchInput) error {
+	metrics := input.Run.Metrics
+	return state.SavePgbenchResult(ctx, a.statePool, input.RunID, state.PgbenchRow{
+		Provider:           string(input.Provider),
+		HighAvailability:   input.HighAvailability,
+		Workload:           input.Bench.PgbenchWorkload,
+		WorkloadVariables:  input.Run.WorkloadVariables,
+		WorkloadHash:       input.Run.WorkloadHash,
+		Repetition:         input.Repetition,
+		Clients:            input.Bench.Clients,
+		RampUpSeconds:      int(input.Bench.RampUp.Seconds()),
+		DurationSeconds:    int(input.Bench.Duration.Seconds()),
+		BuildSeconds:       input.Build.ElapsedS,
+		TPS:                metrics["tps"],
+		FailedTransactions: int64(metrics["failed_transactions"]),
+		LatencyP95Ms:       metrics["latency_p95_ms"],
+		Select1P95Ms:       optionalMetric(metrics, "select1_p95_ms"),
+		Metrics:            metrics,
+	})
 }
 
 // SaveSearch writes each trial of a search as a search_trials row, in run

@@ -19,6 +19,7 @@ func New(temporalClient client.Client, statePool *pgxpool.Pool, tel *telemetry.T
 	w.RegisterWorkflow(workflows.RecoveryWorkflow)
 	w.RegisterWorkflow(workflows.HammerDBWorkflow)
 	w.RegisterWorkflow(workflows.SearchWorkflow)
+	w.RegisterWorkflow(workflows.PgbenchWorkflow)
 	w.RegisterActivity(activities.NewStateDBActivities(statePool, tel))
 	w.RegisterActivity(activities.NewProviderActivities(tel))
 	w.RegisterActivity(activities.NewDurabilityActivities(tel))
