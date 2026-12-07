@@ -19,6 +19,7 @@ config.mk
 .vscode/
 .claude/*
 !.claude/CLAUDE.md
+!.claude/skills/
 *.swp
 
 
