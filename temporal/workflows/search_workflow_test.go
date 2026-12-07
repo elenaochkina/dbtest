@@ -87,7 +87,7 @@ func TestSearchWorkflowRejectsInvalidConfig(t *testing.T) {
 	}
 	for name, change := range invalid {
 		t.Run(name, func(t *testing.T) {
-			env := hammerDBEnv(t)
+			env := benchEnv(t)
 			cfg := searchConfig
 			change(&cfg)
 			env.ExecuteWorkflow(SearchWorkflow, cfg)
