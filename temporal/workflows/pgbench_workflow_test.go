@@ -16,7 +16,7 @@ import (
 var pgbenchConfig = PgbenchWorkflowConfig{
 	Cloud:             provider.CloudName("local"),
 	Provider:          provider.Docker,
-	Workload:          "local/dbos-queue",
+	Workload:          "local/dbos_queue",
 	WorkloadVariables: map[string]int{"batch": 50},
 	Clients:           []int{8, 32, 128},
 	Repetitions:       2,
@@ -42,7 +42,7 @@ func TestPgbenchWorkflowRunsEveryClientCount(t *testing.T) {
 	env.OnActivity("SavePgbenchResult", mock.Anything, mock.Anything).Return(
 		func(_ context.Context, input activities.SavePgbenchInput) error {
 			rows = append(rows, saved{input.Repetition, input.Bench.Clients})
-			if input.Bench.PgbenchWorkload != "local/dbos-queue" || input.Run.WorkloadVariables["next"] != 2 || input.Run.WorkloadHash != "abc" {
+			if input.Bench.PgbenchWorkload != "local/dbos_queue" || input.Run.WorkloadVariables["next"] != 2 || input.Run.WorkloadHash != "abc" {
 				t.Errorf("saved input = %+v", input)
 			}
 			return nil

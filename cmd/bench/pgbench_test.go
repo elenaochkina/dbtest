@@ -33,8 +33,8 @@ func TestPgbenchVariables(t *testing.T) {
 	}{
 		{"tpcb-like", workloadVariables{}, map[string]int{"scale": 200}},
 		{"tpcb-like", workloadVariables{"scale": 50}, map[string]int{"scale": 50}},
-		{"local/dbos-queue", workloadVariables{"batch": 10}, map[string]int{"batch": 10}},
-		{"tpcb-wide", workloadVariables{}, map[string]int{}},
+		{"local/dbos_queue", workloadVariables{"batch": 10}, map[string]int{"batch": 10}},
+		{"tpcb_wide", workloadVariables{}, map[string]int{}},
 	} {
 		if got := pgbenchVariables(test.workload, 200, test.vars); !maps.Equal(got, test.want) {
 			t.Errorf("%s %v: got %v, want %v", test.workload, test.vars, got, test.want)

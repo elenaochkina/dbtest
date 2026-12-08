@@ -10,7 +10,7 @@ import (
 )
 
 // TestWorkloadsOnPostgres builds, resets and runs tpcb-like and a small
-// tpcb-wide against the database at DSN.
+// tpcb_wide against the database at DSN.
 func TestWorkloadsOnPostgres(t *testing.T) {
 	dsn := os.Getenv("DSN")
 	if dsn == "" {
@@ -23,7 +23,7 @@ func TestWorkloadsOnPostgres(t *testing.T) {
 		branches  int
 	}{
 		{"tpcb-like", map[string]int{"scale": 2}, 2},
-		{"tpcb-wide", map[string]int{"accounts": 200000, "branches": 50, "tellers": 500}, 50},
+		{"tpcb_wide", map[string]int{"accounts": 200000, "branches": 50, "tellers": 500}, 50},
 	} {
 		workload, err := LoadWorkload(test.name, test.overrides)
 		if err != nil {

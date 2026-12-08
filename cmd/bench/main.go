@@ -4,7 +4,7 @@
 //	bench init   -dsn … -workload pgbench -scale 200
 //	bench init   -dsn … -workload pgbench -pgbench-workload local/shop -var customers=1000000
 //	bench run    -dsn … -workload tpcc -warehouses 32 -clients 16
-//	bench search -dsn … -tool pgbench -pgbench-workload tpcb-wide -min-clients 8 -max-clients 128
+//	bench search -dsn … -tool pgbench -pgbench-workload tpcb_wide -min-clients 8 -max-clients 128
 //
 // It prints the result as a single JSON line.
 package main

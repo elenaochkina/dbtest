@@ -47,13 +47,13 @@ func TestPgbenchBenchSpec(t *testing.T) {
 	spec := benchSpec(BenchContainerInput{
 		DSN:               "postgres://db",
 		Workload:          "pgbench",
-		PgbenchWorkload:   "local/dbos-queue",
+		PgbenchWorkload:   "local/dbos_queue",
 		WorkloadVariables: map[string]int{"next": 2, "batch": 50},
 		Clients:           32,
 		Duration:          10 * time.Minute,
 		RampUp:            30 * time.Second,
 	})
-	want := []string{"run", "-dsn", "postgres://db", "-workload", "pgbench", "-pgbench-workload", "local/dbos-queue",
+	want := []string{"run", "-dsn", "postgres://db", "-workload", "pgbench", "-pgbench-workload", "local/dbos_queue",
 		"-var", "batch=50", "-var", "next=2", "-clients", "32", "-duration", "10m0s", "-rampup", "30s"}
 	if !slices.Equal(spec.Args, want) {
 		t.Errorf("args = %v, want %v", spec.Args, want)

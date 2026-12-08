@@ -309,7 +309,7 @@ can't run in a transaction block, such as `VACUUM` or
   the tables.
 - `load.sql` fills them with `INSERT ... SELECT ... FROM generate_series(1, :customers)`,
   then creates the primary keys, indexes and foreign keys: after the inserts
-  is much faster. `tpcb-wide` does this.
+  is much faster. `tpcb_wide` does this.
 - If the application creates all its own rows (a job queue, an event log, a
   workflow engine) and starts empty, create the keys and indexes in
   `schema.sql`. `load.sql` then inserts only fixed rows the application
@@ -383,7 +383,7 @@ END;
 - With `prepared`, variables can stand for values only, not table or column
   names.
 
-`pgbench/workloads/tpcb-wide/` is a complete working example.
+`pgbench/workloads/tpcb_wide/` is a complete working example.
 
 ## 5. Check it on a local Postgres
 

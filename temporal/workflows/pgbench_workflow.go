@@ -16,7 +16,7 @@ type PgbenchWorkflowConfig struct {
 	Provider provider.DBServiceName
 	Request  provider.ProvisionRequest
 	// Workload is tpcb-like or a folder under pgbench/workloads, such as
-	// local/dbos-queue. WorkloadVariables override its variables.
+	// local/dbos_queue. WorkloadVariables override its variables.
 	Workload          string
 	WorkloadVariables map[string]int
 	// Clients lists the client counts of one repetition, run in this order.
