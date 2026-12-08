@@ -12,24 +12,25 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
+// HammerDBWorkflowConfig configures a HammerDBWorkflow run.
 type HammerDBWorkflowConfig struct {
 	Cloud        provider.CloudName
 	Provider     provider.DBServiceName
 	Request      provider.ProvisionRequest
 	Warehouses   int
 	VirtualUsers int
+	Repetitions  int
 	RampUp       time.Duration
 	Duration     time.Duration // the measured part of each run
-	Runs         int
 	BuildTimeout time.Duration
 }
 
 // HammerDBWorkflow measures TPROC-C throughput. It builds the schema once, then
-// runs the timed driver cfg.Runs times and records one row per run.
+// runs the timed driver cfg.Repetitions times and records one row per run.
 func HammerDBWorkflow(ctx workflow.Context, cfg HammerDBWorkflowConfig) error {
-	if cfg.Runs < 1 || cfg.Warehouses < 1 || cfg.VirtualUsers < 1 || cfg.Duration < time.Minute || cfg.BuildTimeout <= 0 {
+	if cfg.Repetitions < 1 || cfg.Warehouses < 1 || cfg.VirtualUsers < 1 || cfg.Duration < time.Minute || cfg.BuildTimeout <= 0 {
 		return temporal.NewNonRetryableApplicationError(
-			"hammerdb needs runs, warehouses and virtual users of at least 1, a duration of at least 1 minute, and a build timeout",
+			"hammerdb needs repetitions, warehouses and virtual users of at least 1, a duration of at least 1 minute, and a build timeout",
 			"InvalidConfig", nil)
 	}
 	ctx = workflow.WithActivityOptions(ctx, defaultActivityOptions)
@@ -58,7 +59,7 @@ func HammerDBWorkflow(ctx workflow.Context, cfg HammerDBWorkflowConfig) error {
 			return err
 		}
 
-		for repetition := 1; repetition <= cfg.Runs; repetition++ {
+		for repetition := 1; repetition <= cfg.Repetitions; repetition++ {
 			run := bench
 			run.Name = fmt.Sprintf("dbtest-tpcc-run-%d-%s", repetition, db.runID)
 			result, err := runBench(ctx, harn, run, cfg.RampUp+cfg.Duration+15*time.Minute)

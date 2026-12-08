@@ -8,11 +8,11 @@ import (
 	"github.com/elenaochkina/dbtest/hammerdb"
 )
 
-// newHammerDB returns the TPROC-C tool for a schema of warehouses at dsn.
+// newHammerDB returns the TPROC-C benchmarkTool for a schema of warehouses at dsn.
 // prepare snapshots the schema and maintain restores it.
-func newHammerDB(dsn string, warehouses int) tool {
+func newHammerDB(dsn string, warehouses int) benchmarkTool {
 	var base hammerdb.Baseline
-	return tool{
+	return benchmarkTool{
 		workload:   "tpcc",
 		throughput: "nopm",
 		minClients: 8,

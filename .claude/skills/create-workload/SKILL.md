@@ -1,0 +1,392 @@
+---
+name: create-workload
+description: Create a custom pgbench workload for dbtest that matches a customer's application - either explore their application's code repository (schema, seed data, queries) or interview them about their needs, write a workload folder (workload.json, schema.sql, load.sql, reset.sql, transaction scripts) under pgbench/workloads/local/, and check it on a local Postgres. Use when someone wants to benchmark databases for their own application, workload or queries, or to add a custom or client workload.
+---
+
+# Create a custom pgbench workload
+
+dbtest compares managed Postgres services by running a pgbench workload
+against each one and finding the client count with the most throughput. The
+built-in `tpcb-like` workload is a bank transfer, which says little about a
+customer's application. A custom workload tests what the customer needs:
+their kind of data, at their size, under their mix of operations. Then the
+comparison answers their question: which service, and what size, runs *my*
+application best.
+
+You write the workload as a folder of SQL files. For each test, dbtest's
+Temporal worker provisions a new, empty database (Cloud SQL, AlloyDB, RDS,
+Aurora, ...), then:
+
+1. `bench init` runs `schema.sql` and `load.sql` to build and fill the tables;
+2. `bench search` runs `reset.sql` before every trial, then the transaction
+   scripts with pgbench at different client counts;
+3. the worker deletes the database.
+
+Your job: learn what the customer's application does, turn it into tables,
+synthetic data and transactions, and check that they run.
+
+There are two ways to learn it. Offer both and let the customer choose:
+
+- **A. Explore their repository.** They have an application and let you read
+  its code. You find the schema, read the seed data to learn sizes and value
+  shapes, and read the data-access code to find the queries the product
+  really runs. Most accurate: tables and queries come from the code, not
+  from memory.
+- **B. Interview.** They have no code yet, or prefer not to share it. You
+  ask about their application and build the model from the answers.
+
+They can also combine them: explore the repository, and ask about what code
+can't tell you, such as how often each operation runs.
+
+## Rules
+
+- **No customer data in the workload.** Every row comes from
+  `generate_series` and `random()`. Never copy values, names, emails or IDs
+  from their systems, not even as examples in comments.
+- **Their repository is read-only.** Read only the paths the customer
+  allows. Don't edit, build, install dependencies, run migrations or tests,
+  or run any of its code. Don't connect to databases or services named in
+  its config. Everything you write goes into dbtest's
+  `pgbench/workloads/local/`.
+- **Skip secrets.** Don't open `.env` files, credential files or key stores;
+  if you see a password, key or DSN, don't repeat it anywhere.
+- **No credentials in files.** Don't write a DSN, password or host into the
+  folder or the conversation summary.
+- **The folder stays local.** Write it under `pgbench/workloads/local/`,
+  which git ignores. Don't `git add -f` it, commit it, or open a pull request
+  with it. It is built into the bench image the customer pushes to their own
+  registry.
+
+## 1. Ask the customer which way
+
+Explain the two ways (A. explore their repository, B. interview) and ask
+which they prefer. For A, ask for the repository's local path and which
+parts you may read. Either way, ask:
+
+- **which part of the application** matters most for this test (checkout,
+  enrollment, reporting, an API's hot path);
+- **the data size to test at:** their current size, or a planned one;
+- **what a good result is:** a target throughput, or a latency limit such as
+  "p95 under 50 ms";
+- **a name** for the workload: lowercase letters, digits and dashes, such as
+  `school-enrollment`.
+
+## 2A. Explore their repository
+
+Work in this order, and note the file each finding comes from.
+
+**0. Pin the version.** Model the version the customer runs, not the latest
+code: schemas and queries change between releases. Ask the customer, or
+read it from their lock file (`uv.lock`, `poetry.lock`, `package-lock.json`,
+`go.sum`, `Gemfile.lock`, `pom.xml`). For a library or framework the
+application depends on (an ORM, a workflow engine, a job queue), pin that
+dependency's version too, since its code sends the queries.
+
+Read the code at exactly that version:
+
+- the release tag: `git clone --depth 1 --branch <tag> <repo>`;
+- if there is no tag (pre-releases often have none), the published package:
+  download it from the registry (PyPI, npm, Maven Central) and unpack it.
+  Never install it or run it.
+
+Write the version into `workload.json`'s `description`, so every result
+shows what was modelled.
+
+**1. Find the schema.** Search for whichever the project uses:
+
+| Stack | Where the schema is |
+|---|---|
+| Plain SQL, Flyway, golang-migrate, sqlx | `migrations/`, `db/migrate/`, `schema.sql`, `*.up.sql` |
+| Rails | `db/schema.rb` or `db/structure.sql` |
+| Django | `*/models.py`, `*/migrations/` |
+| SQLAlchemy / Alembic | model classes, `alembic/versions/` |
+| Prisma | `prisma/schema.prisma` |
+| TypeORM, Sequelize, Drizzle | entity or model files, `migrations/` |
+| Hibernate / JPA | `@Entity` classes, Liquibase or Flyway files |
+| sqlc, jOOQ, Ecto | `schema.sql`, `query.sql`, `priv/repo/migrations/` |
+
+Read the final state: the schema file if there is one, otherwise all
+migrations in order. Write down each table's columns and types, primary
+keys, foreign keys, unique constraints and indexes. Translate ORM types to
+Postgres types (`string` → `varchar` or `text`, `decimal` → `numeric`,
+`json` → `jsonb`).
+
+**2. Read the seed data** to learn how the data is shaped: `db/seeds.rb`,
+`seed.ts`, `fixtures/`, `factories/`, `testdata/`, `*.sql` seed files. Take
+the *properties*, never the values:
+
+- how many rows each table gets, and the ratios between them ("each class
+  gets 20 to 30 enrollments");
+- value ranges and sets: statuses, enum values, price ranges, dates;
+- how often optional columns are empty;
+- typical text lengths, and the size of JSON or blob columns.
+
+Seeds are usually small. Ask the customer for production row counts, or
+scale the ratios up to the size they want to test.
+
+**3. Find the queries.** List every query the application sends. Look for:
+
+- SQL files: `*.sql` outside the migrations, such as sqlc's `query.sql`,
+  MyBatis mappers, named queries;
+- SQL in code: strings containing `SELECT`, `INSERT`, `UPDATE`, `DELETE`,
+  `WITH`, `ON CONFLICT`, passed to `query`, `execute`, `exec`, `raw`, `sql`;
+- ORM and query-builder calls, which you translate to the SQL they produce:
+  `where`, `find_by`, `includes`, `joins` (Rails); `objects.filter`,
+  `select_related` (Django); `session.query`, `select(...)` (SQLAlchemy);
+  `findMany`, `findUnique`, `include` (Prisma); `createQueryBuilder`,
+  `@Query`, Spring Data method names like `findByEmail` (JPA);
+- views, functions and stored procedures defined in the migrations, and the
+  code that calls them.
+
+For each query, note the file and function, the tables it touches, the
+columns it filters and sorts on, whether it reads or writes, and how many
+rows it returns. Check that an index from step 1 covers each filter; a
+query without one is slow on the real data and should stay that way in
+the workload.
+
+**4. Group the queries into operations.** Follow the code from each entry
+point (a request handler, a background job, a consumer) to the queries it
+calls. For each main operation, list:
+
+- its statements in order, one per database call. ORM code often makes
+  several round trips for one request (load the object, then each
+  association); reproduce that, since round trips cost time;
+- whether they run in one transaction (`transaction do`, `@Transactional`,
+  `BEGIN`);
+- which rows each picks: by primary key, by a foreign key, a range, a search.
+
+Work the statements out by reading the code; don't run the application to
+capture them. Show the customer the list of operations and their queries,
+and agree which ones the workload covers.
+
+**5. Ask how often each runs.** Code shows what an operation does, not how
+often it runs. Ask the customer for the relative frequency of the main
+operations, or for their API traffic numbers.
+
+## 2B. Interview
+
+Ask in plain language, and keep asking until you can answer each point:
+
+1. **What the application does**, in a few sentences.
+2. **The main things it stores** and roughly how many of each at the test
+   size: "2 million students, 10,000 classes, about 5 enrollments per
+   student".
+3. **The main operations**, what each reads and writes, and how often each
+   happens relative to the others: "students view their schedule 50 times
+   for every enrollment".
+4. **Hot spots:** do a few rows get most of the traffic (popular classes,
+   today's orders, the first day of registration)?
+5. **Anything heavy:** long reports, searches over text, large batch jobs.
+   Leave them out of the workload unless the customer wants them tested.
+
+Repeat the model back in a short table (things, counts, operations, how
+often) and correct it until the customer agrees.
+
+## 3. Design the workload
+
+- **Tables:** from 2A, keep the tables the chosen operations touch, with
+  their real column types, keys and indexes; drop columns nothing reads or
+  writes, except wide ones that make up much of the row size. Shape the
+  generated rows by the seed properties. From 2B, one table per thing the application stores, with
+  realistic types, primary keys, foreign keys and the indexes the operations
+  need.
+- **Variables:** one integer variable per independent row count
+  (`students`, `classes`). Derive dependent counts in `load.sql` (for
+  example, 5 enrollments per student). Defaults are the size the customer
+  wants to test. Every value must be at least 1.
+- **Transactions:** 2 to 6 scripts, one per main operation. Weights are
+  integers proportional to how often each runs: 50 views to 1 enrollment is
+  weights 50 and 1. From 2A, each script runs an operation's statements in
+  the same order and transaction as the code.
+- **Hot rows:** where a few rows get most of the traffic, pick their IDs
+  with `random_zipfian(1, :classes, 1.1)` or
+  `random_exponential(1, :classes, 5)` instead of `random()`.
+
+Write the plan out for the customer (tables, variables with defaults,
+scripts with weights, and which operation of theirs each script stands for)
+and get their agreement before writing files.
+
+## 4. Write the folder
+
+```
+pgbench/workloads/local/<name>/
+  workload.json
+  schema.sql
+  load.sql
+  reset.sql
+  <one .sql file per transaction>
+```
+
+### workload.json
+
+```json
+{
+  "description": "Order checkout and catalog browsing of the shop",
+  "scripts": [
+    {"file": "browse.sql", "weight": 8},
+    {"file": "checkout.sql", "weight": 2}
+  ],
+  "variables": {"customers": 1000000, "products": 50000},
+  "protocol": "prepared"
+}
+```
+
+- Only these four fields; any other field is an error.
+- `weight` is an integer of at least 1.
+- `protocol` is `prepared` (default), `extended` or `simple`. Use
+  `prepared` unless the application doesn't use prepared statements.
+
+### schema.sql and load.sql
+
+dbtest runs them once, together, in one transaction:
+`psql -v ON_ERROR_STOP=1 -1 -v customers=1000000 ... -f schema.sql -f load.sql`,
+then `VACUUM ANALYZE`.
+
+- They run on a new, empty database of a managed service, as its admin user,
+  which is **not a superuser**. So:
+  - no `CREATE ROLE`, `GRANT`, `ALTER ... OWNER TO`, tablespaces,
+    `ALTER SYSTEM`, `CREATE DATABASE` or `\c`: remove them from a schema dump;
+  - no `COPY ... FROM` a file and no `\copy`: generate the rows in SQL;
+  - extensions only if every service under test supports them, with
+    `CREATE EXTENSION IF NOT EXISTS` (for example `pg_trgm`, `pgcrypto`).
+    `gen_random_uuid()` is built in and needs none;
+  - everything in the `public` schema, or `CREATE SCHEMA` your own;
+  - Postgres 18 syntax.
+- `schema.sql` starts with `DROP TABLE IF EXISTS ...` and creates the tables.
+- `load.sql` fills them with `INSERT ... SELECT ... FROM generate_series(1, :customers)`.
+  If the application creates all its own rows (a job queue, an event log, a
+  workflow engine) and starts empty, `load.sql` loads nothing but must still
+  exist: write a comment and `SELECT 1;`. `variables` is then `{}`.
+  Create primary keys, indexes and foreign keys after the inserts: it is
+  much faster.
+- Variables appear as `:customers`. psql does not replace them inside quoted
+  strings, `$$` bodies or `DO` blocks, so keep them in plain SQL.
+- IDs must be dense, 1 to the variable's value, so transaction scripts can
+  pick any ID with `random(1, :customers)` and find a row.
+- Use identity columns (`GENERATED BY DEFAULT AS IDENTITY`) for tables the
+  transactions insert into, and after the load move each sequence past the
+  loaded rows: `SELECT setval(pg_get_serial_sequence('orders', 'id'), :orders);`
+
+### reset.sql
+
+Runs before every trial, in one transaction, followed by `VACUUM ANALYZE` and
+`CHECKPOINT`. It returns the data to its state right after the load, so every
+trial starts from the same point.
+
+- Delete rows the transactions inserted: `DELETE FROM orders WHERE id > :orders;`
+  or `TRUNCATE` for tables that start empty. A workload with no starting
+  data truncates every table it writes, so each trial starts empty.
+- Reset the sequences with the same `setval` as in `load.sql`.
+- Columns the transactions update (stock, balances) can stay changed if the
+  values don't change the queries' cost; otherwise set them back.
+- Keep it fast: no full reload.
+
+### Transaction scripts
+
+pgbench script syntax: `\set` lines choose values, then the SQL runs with
+them. Variables from `workload.json` are available as `:name`.
+
+```sql
+\set customer random(1, :customers)
+\set product random_zipfian(1, :products, 1.1)
+\set quantity random(1, 3)
+BEGIN;
+SELECT price FROM products WHERE id = :product;
+INSERT INTO orders (customer_id, created_at) VALUES (:customer, now());
+UPDATE products SET stock = stock - :quantity WHERE id = :product;
+END;
+```
+
+- One business operation per file.
+- **Keep the application's transaction boundaries.** Wrap statements in
+  `BEGIN; ... END;` only where the code runs them in one transaction. Where
+  it autocommits each statement (the default for most ORMs and drivers),
+  write them without `BEGIN`: each commit waits for its own WAL flush, and
+  merging them would make the database look faster than it is for this
+  application.
+- **Pass generated values with `\gset`.** When a later statement needs a
+  value the database generated (an ID, a timestamp), end the first
+  statement with `RETURNING ... \gset` instead of `;`. Each returned
+  column becomes a pgbench variable:
+
+  ```sql
+  INSERT INTO jobs (status) VALUES ('PENDING') RETURNING id AS job_id \gset
+  UPDATE jobs SET status = 'DONE' WHERE id = :job_id;
+  ```
+
+  The query must return exactly one row.
+- pgbench can't generate UUIDs; where the application generates them in the
+  client, use `gen_random_uuid()` in the SQL.
+- Every statement must succeed on every run: a failed statement stops that
+  pgbench client. Avoid unique-key collisions (let identity columns pick
+  IDs) and update rows in the same order in every script to avoid deadlocks.
+- With `prepared`, variables can stand for values only, not table or column
+  names.
+
+`pgbench/workloads/tpcb-wide/` is a complete working example.
+
+## 5. Check it on a local Postgres
+
+This runs the worker's steps (load, then reset and pgbench before each
+trial) on a throwaway local database. It connects as a user that is not a
+superuser, like a managed service's admin user, so statements a managed
+service would refuse fail here too.
+
+Needs Docker and the Postgres client tools (`psql`, `pgbench`, `pg_isready`,
+version 18). Use small variable values so it loads in seconds. Pass every
+variable to psql with `-v name=value` and to pgbench with `-D name=value`,
+written out in each command (zsh does not split a `$VARS` string into
+separate flags).
+
+```sh
+docker run -d --name workload-check -e POSTGRES_PASSWORD=check -p 55432:5432 postgres:18
+until pg_isready -q -h localhost -p 55432; do sleep 1; done
+sleep 2
+psql -X -q -d postgres://postgres:check@localhost:55432/postgres \
+  -c "CREATE ROLE workload LOGIN PASSWORD 'check'" -c "CREATE DATABASE workload OWNER workload"
+export DSN=postgres://workload:check@localhost:55432/workload
+W=pgbench/workloads/local/<name>
+
+psql -X -q -v ON_ERROR_STOP=1 -1 -v customers=1000 -v products=100 \
+  -f $W/schema.sql -f $W/load.sql -d "$DSN"
+psql -X -q -v ON_ERROR_STOP=1 -1 -v customers=1000 -v products=100 -f $W/reset.sql -d "$DSN"
+pgbench --no-vacuum -c 4 -T 20 -M prepared \
+  -f $W/browse.sql@8 -f $W/checkout.sql@2 \
+  -D customers=1000 -D products=100 "$DSN"
+psql -X -q -v ON_ERROR_STOP=1 -1 -v customers=1000 -v products=100 -f $W/reset.sql -d "$DSN"
+```
+
+If pgbench reports `prepared statement "P_1" does not exist`, a table or
+column in the script is missing: the load failed or the script has a typo.
+
+It passes when:
+
+- every command exits 0;
+- pgbench reports `number of failed transactions: 0` and no aborted clients;
+- after the second reset, the row counts of the tables the scripts insert
+  into match the counts after the load.
+
+For a workload with no starting data, the data grows during each trial:
+measure bytes per transaction after the pgbench run
+(`pg_total_relation_size` of each table divided by its row count) and
+multiply by the expected rate and the trial length.
+
+Otherwise, estimate the full size: load with variables 10 times larger, check
+`SELECT pg_size_pretty(pg_database_size(current_database()));`, and scale
+up to the default values. Tell the customer if it won't fit the database
+they plan to test.
+
+Clean up: `docker rm -f workload-check`.
+
+Then build the bench image so the workload is included: `make bench-image`.
+Folders are embedded at build time; a changed file changes the workload's
+hash, which every result records.
+
+## 6. Report to the customer
+
+- The workload name: `local/<name>`, and how it was built (2A, 2B or both).
+- Each script, its weight, and which operation of theirs it stands for.
+- The variables, their defaults, and the estimated data size.
+- What you left out or simplified, and why (rare operations, triggers, reports).
+- Their target from step 1, so the results can be read against it.
+- The check results: pgbench TPS on the local database and 0 failures.

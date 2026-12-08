@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -63,23 +65,29 @@ type BenchContainerInput struct {
 	Tool string
 	Init bool // runs only the setup phase
 	// Scale sets how much data pgbench writes.
-	Scale      int
-	Warehouses int
-	Clients    int
-	Duration   time.Duration
-	RampUp     time.Duration
+	Scale int
+	// PgbenchWorkload names the pgbench workload: tpcb-like or a folder under
+	// pgbench/workloads. WorkloadVariables override its variables.
+	PgbenchWorkload   string
+	WorkloadVariables map[string]int
+	Warehouses        int
+	Clients           int
+	Duration          time.Duration
+	RampUp            time.Duration
 	// Search runs bench search instead of one bench run.
 	Search *search.Config
 }
 
 // BenchResult is the JSON line bench prints when it exits.
 type BenchResult struct {
-	Workload string             `json:"workload"`
-	Phase    string             `json:"phase"`
-	Metrics  map[string]float64 `json:"metrics,omitempty"`
-	ElapsedS float64            `json:"elapsed_s"`
-	Aborted  bool               `json:"aborted"`
-	Error    string             `json:"error,omitempty"`
+	Workload          string             `json:"workload"`
+	WorkloadHash      string             `json:"workload_hash,omitempty"`
+	WorkloadVariables map[string]int     `json:"workload_variables,omitempty"`
+	Phase             string             `json:"phase"`
+	Metrics           map[string]float64 `json:"metrics,omitempty"`
+	ElapsedS          float64            `json:"elapsed_s"`
+	Aborted           bool               `json:"aborted"`
+	Error             string             `json:"error,omitempty"`
 	// Trials holds the search's timed runs.
 	Trials []BenchTrial `json:"trials,omitempty"`
 }
@@ -397,6 +405,12 @@ func benchSpec(in BenchContainerInput) harness.Spec {
 	if in.Scale > 0 {
 		args = append(args, "-scale", strconv.Itoa(in.Scale))
 	}
+	if in.PgbenchWorkload != "" {
+		args = append(args, "-pgbench-workload", in.PgbenchWorkload)
+	}
+	for _, name := range slices.Sorted(maps.Keys(in.WorkloadVariables)) {
+		args = append(args, "-var", fmt.Sprintf("%s=%d", name, in.WorkloadVariables[name]))
+	}
 	if in.Warehouses > 0 {
 		args = append(args, "-warehouses", strconv.Itoa(in.Warehouses))
 	}
@@ -406,7 +420,7 @@ func benchSpec(in BenchContainerInput) harness.Spec {
 	if in.Duration > 0 {
 		args = append(args, "-duration", in.Duration.String())
 	}
-	if in.Workload == "tpcc" {
+	if in.Workload == "tpcc" || in.RampUp > 0 {
 		args = append(args, "-rampup", in.RampUp.String())
 	}
 	return harness.Spec{
