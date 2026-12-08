@@ -12,10 +12,9 @@ import (
 
 // PeakThroughputWorkflowConfig configures a peak search with one benchmark tool.
 type PeakThroughputWorkflowConfig struct {
-	Cloud    provider.CloudName
-	Provider provider.DBServiceName
-	Request  provider.ProvisionRequest
-	// BenchmarkTool is hammerdb or pgbench.
+	Cloud         provider.CloudName
+	Provider      provider.DBServiceName
+	Request       provider.ProvisionRequest
 	BenchmarkTool string
 	// Warehouses sizes the hammerdb schema and Scale the pgbench tables.
 	Warehouses int
@@ -29,8 +28,8 @@ type PeakThroughputWorkflowConfig struct {
 
 // PeakThroughputWorkflow finds the client count with the most throughput on one
 // database: TPROC-C NOPM with hammerdb, TPC-B-like TPS with pgbench. It builds
-// the tool's tables with the bench image, runs the tester image's peak search, and
-// records each timed run and the peak search result.
+// the tool's tables with bench init, runs bench find-peak, and records each timed
+// run and the peak search result.
 func PeakThroughputWorkflow(ctx workflow.Context, cfg PeakThroughputWorkflowConfig) error {
 	if err := cfg.PeakFinder.Validate(); err != nil {
 		return temporal.NewNonRetryableApplicationError(err.Error(), "InvalidConfig", nil)
@@ -64,10 +63,10 @@ func PeakThroughputWorkflow(ctx workflow.Context, cfg PeakThroughputWorkflowConf
 			return err
 		}
 
-		tester := activities.BenchContainerInput{
+		peakFinder := activities.BenchContainerInput{
 			Cloud:         cfg.Cloud,
 			Runner:        db.runner.Name,
-			Image:         db.runner.Images.Tester,
+			Image:         db.runner.Images.Bench,
 			Name:          "dbtest-" + cfg.BenchmarkTool + "-find-peak-" + db.runID.String(),
 			DSN:           build.DSN,
 			BenchmarkTool: cfg.BenchmarkTool,
@@ -81,20 +80,20 @@ func PeakThroughputWorkflow(ctx workflow.Context, cfg PeakThroughputWorkflowConf
 		// duration and the tool's start and stop.
 		perRun := cfg.RampUp + cfg.Duration + 8*time.Minute
 		timeout := time.Duration(cfg.PeakFinder.MaxTrials+1)*perRun + 15*time.Minute
-		result, err := runBench(ctx, harn, tester, timeout)
+		result, err := runBench(ctx, harn, peakFinder, timeout)
 		if err != nil {
 			return err
 		}
 		if result.Phase != "find-peak" || len(result.Trials) == 0 {
 			return temporal.NewNonRetryableApplicationError(
-				"tester ended without a peak search result", "BenchFailed", nil)
+				"bench ended without a peak search result", "BenchFailed", nil)
 		}
 
 		return workflow.ExecuteActivity(ctx, runs.SavePeakThroughput, activities.SavePeakThroughputInput{
 			RunID:            db.runID,
 			Provider:         cfg.Provider,
 			HighAvailability: cfg.Request.HighAvailability,
-			Bench:            tester,
+			Bench:            peakFinder,
 			Build:            built,
 			Result:           result,
 		}).Get(ctx, nil)

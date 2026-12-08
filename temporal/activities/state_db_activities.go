@@ -50,7 +50,7 @@ type SavePeakThroughputInput struct {
 	HighAvailability bool
 	Bench            BenchContainerInput // tool, size, ramp-up, duration, peak finder bounds
 	Build            BenchResult         // the build's elapsed_s
-	Result           BenchResult         // the tester's trials and peak, saturation, decline
+	Result           BenchResult         // the trials and peak, saturation, decline
 }
 
 // EndRunInput closes a runs row, recording whether the run passed.

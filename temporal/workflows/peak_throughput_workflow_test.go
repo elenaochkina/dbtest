@@ -30,7 +30,7 @@ var peakThroughputConfig = PeakThroughputWorkflowConfig{
 func TestPeakThroughputWorkflowBuildsThenFindsPeak(t *testing.T) {
 	for tool, workload := range map[string]string{"hammerdb": "tpcc", "pgbench": "pgbench"} {
 		t.Run(tool, func(t *testing.T) {
-			runner := activities.ResolvedRunner{Name: harness.Docker, Images: harness.Images{Bench: "bench", Tester: "tester"}}
+			runner := activities.ResolvedRunner{Name: harness.Docker, Images: harness.Images{Bench: "bench"}}
 			env := databaseEnv(runner)
 			var started []activities.BenchContainerInput
 			env.OnActivity("StartBench", mock.Anything, mock.Anything).Return(
@@ -64,12 +64,12 @@ func TestPeakThroughputWorkflowBuildsThenFindsPeak(t *testing.T) {
 			if len(started) != 2 {
 				t.Fatalf("started %d containers, want the build then the peak search", len(started))
 			}
-			build, tester := started[0], started[1]
+			build, peakFinder := started[0], started[1]
 			if build.Image != "bench" || !build.Init || build.Workload != workload || build.Scale != 200 {
 				t.Errorf("build = %+v, want the bench image building %s", build, workload)
 			}
-			if tester.Image != "tester" || tester.BenchmarkTool != tool || tester.PeakFinder == nil {
-				t.Errorf("tester = %+v, want the tester image finding the peak with %s", tester, tool)
+			if peakFinder.Image != "bench" || peakFinder.BenchmarkTool != tool || peakFinder.PeakFinder == nil {
+				t.Errorf("peakFinder = %+v, want the bench image finding the peak with %s", peakFinder, tool)
 			}
 			if saved.Build.ElapsedS != 90 || len(saved.Result.Trials) != 3 || saved.Bench.BenchmarkTool != tool {
 				t.Errorf("saved = %+v", saved)
