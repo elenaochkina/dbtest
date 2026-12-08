@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/elenaochkina/dbtest/hammerdb"
-	"github.com/elenaochkina/dbtest/pgbench"
+	"github.com/elenaochkina/dbtest/benchmark/hammerdb"
+	"github.com/elenaochkina/dbtest/benchmark/pgbench"
 )
 
 // result is the contract between bench and the harness. Metrics comes from the

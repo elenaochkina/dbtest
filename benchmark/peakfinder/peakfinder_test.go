@@ -1,4 +1,4 @@
-package search
+package peakfinder
 
 import (
 	"context"
@@ -38,7 +38,7 @@ func TestRunFindsPeakSaturationAndDecline(t *testing.T) {
 	var calls []int
 	// Rises to 30,000 at 24 clients, flat to 40, then loses 500 per client:
 	// 95% of the peak is first reached at 23 and lost above 43.
-	res, err := Run(context.Background(), defaultConfig, fixed(hill(24, 40, 30000, 500), &calls))
+	res, err := Find(context.Background(), defaultConfig, fixed(hill(24, 40, 30000, 500), &calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestRunFindsPeakSaturationAndDecline(t *testing.T) {
 
 func TestRunWithoutDeclineReportsZero(t *testing.T) {
 	var calls []int
-	res, err := Run(context.Background(), defaultConfig, fixed(hill(40, 1000, 20000, 0), &calls))
+	res, err := Find(context.Background(), defaultConfig, fixed(hill(40, 1000, 20000, 0), &calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestRunStopsAtTheTrialBudget(t *testing.T) {
 	var calls []int
 	cfg := defaultConfig
 	cfg.MaxTrials = 4
-	res, err := Run(context.Background(), cfg, fixed(hill(24, 40, 30000, 500), &calls))
+	res, err := Find(context.Background(), cfg, fixed(hill(24, 40, 30000, 500), &calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestRunReturnsTrialsSoFarOnError(t *testing.T) {
 		}
 		return float64(clients), nil
 	}
-	res, err := Run(context.Background(), defaultConfig, trial)
+	res, err := Find(context.Background(), defaultConfig, trial)
 	if !errors.Is(err, failure) {
 		t.Fatalf("err = %v; want the trial's error", err)
 	}

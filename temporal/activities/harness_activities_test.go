@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/elenaochkina/dbtest/experiment/search"
+	"github.com/elenaochkina/dbtest/benchmark/peakfinder"
 )
 
 func TestParseBench(t *testing.T) {
@@ -45,13 +45,13 @@ func TestBenchSpec(t *testing.T) {
 
 func TestTesterSpec(t *testing.T) {
 	spec := benchSpec(BenchContainerInput{
-		Image:      "dbtest/tester:dev",
-		DSN:        "postgres://db",
-		Tool:       "hammerdb",
-		Warehouses: 32,
-		Duration:   3 * time.Minute,
-		RampUp:     time.Minute,
-		Search: &search.Config{
+		Image:         "dbtest/tester:dev",
+		DSN:           "postgres://db",
+		BenchmarkTool: "hammerdb",
+		Warehouses:    32,
+		Duration:      3 * time.Minute,
+		RampUp:        time.Minute,
+		PeakFinder: &peakfinder.Config{
 			MinClients: 8, MaxClients: 128, Resolution: 4, MaxTrials: 12, Tolerance: 0.03, Threshold: 0.95,
 		},
 	})
@@ -62,7 +62,7 @@ func TestTesterSpec(t *testing.T) {
 		t.Errorf("spec = %+v", spec)
 	}
 
-	spec = benchSpec(BenchContainerInput{DSN: "postgres://db", Tool: "pgbench", Warehouses: 32, Search: &search.Config{}})
+	spec = benchSpec(BenchContainerInput{DSN: "postgres://db", BenchmarkTool: "pgbench", Warehouses: 32, PeakFinder: &peakfinder.Config{}})
 	if slices.Contains(spec.Args, "-warehouses") || !slices.Contains(spec.Args, "pgbench") {
 		t.Errorf("pgbench args = %v, want -tool pgbench without -warehouses", spec.Args)
 	}
@@ -70,13 +70,13 @@ func TestTesterSpec(t *testing.T) {
 
 func TestParseTesterResult(t *testing.T) {
 	out := []byte(`{"workload":"tpcc","phase":"trial","clients":8,"metrics":{"nopm":1000},"elapsed_s":240}
-{"workload":"tpcc","phase":"search","metrics":{"peak_clients":8},"trials":[{"clients":8,"metrics":{"nopm":1000},"elapsed_s":240},{"clients":8,"repeat":true,"metrics":{"nopm":990},"elapsed_s":240}],"elapsed_s":480,"aborted":false}
+{"workload":"tpcc","phase":"find-peak","metrics":{"peak_clients":8},"trials":[{"clients":8,"metrics":{"nopm":1000},"elapsed_s":240},{"clients":8,"repeat":true,"metrics":{"nopm":990},"elapsed_s":240}],"elapsed_s":480,"aborted":false}
 `)
 	res, err := parseBench(out)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Phase != "search" || len(res.Trials) != 2 || !res.Trials[1].Repeat || res.Trials[0].Metrics["nopm"] != 1000 {
+	if res.Phase != "find-peak" || len(res.Trials) != 2 || !res.Trials[1].Repeat || res.Trials[0].Metrics["nopm"] != 1000 {
 		t.Errorf("result = %+v", res)
 	}
 }

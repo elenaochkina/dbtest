@@ -1,4 +1,4 @@
-// Command tester searches for the client count with the most throughput on a
+// Command tester finds the client count with the most throughput on a
 // database whose schema is already built: HammerDB TPROC-C with -tool
 // hammerdb, or pgbench's built-in TPC-B-like script with -tool pgbench.
 // Before each timed run it deletes the rows earlier runs added, vacuums and
@@ -21,24 +21,24 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/elenaochkina/dbtest/experiment/search"
-	"github.com/elenaochkina/dbtest/hammerdb"
+	"github.com/elenaochkina/dbtest/benchmark/hammerdb"
+	"github.com/elenaochkina/dbtest/benchmark/peakfinder"
 )
 
-// tool is one benchmark tool's part of the search. The client and duration
-// fields are its flag defaults.
-type tool struct {
-	workload   string // label of every output line
-	throughput string // the trial metric the search maximizes
-	minClients int
-	maxClients int
-	rampUp     time.Duration
-	duration   time.Duration
+// benchmarkTool is one benchmark tool's part of the peak search. The client
+// and duration fields are its flag defaults.
+type benchmarkTool struct {
+	workload         string // label of every output line
+	throughputMetric string
+	minClients       int
+	maxClients       int
+	rampUp           time.Duration
+	duration         time.Duration
 	// prepare runs once before the first trial.
 	prepare func(ctx context.Context) error
-	// maintain runs before each trial and reports whether CHECKPOINT ran.
-	maintain func(ctx context.Context) (bool, error)
-	run      func(ctx context.Context, clients int, rampUp, duration time.Duration) (map[string]float64, error)
+	// reset runs before each trial and reports whether CHECKPOINT ran.
+	reset func(ctx context.Context) (bool, error)
+	run   func(ctx context.Context, clients int, rampUp, duration time.Duration) (map[string]float64, error)
 }
 
 // trial is one timed run in tester's output.
@@ -73,40 +73,40 @@ func main() {
 	threshold := flag.Float64("threshold", 0.95, "fraction of peak throughput that marks saturation and decline")
 	rampUp := flag.Duration("rampup", 0, "warm-up before each measured run (default 1m for hammerdb, 30s for pgbench)")
 	duration := flag.Duration("duration", 0, "measured part of each run (default 3m for hammerdb, 2m for pgbench)")
-	maintenance := flag.Bool("maintenance", true, "delete rows added by earlier runs, then VACUUM ANALYZE and CHECKPOINT, before each run")
+	reset := flag.Bool("reset", true, "delete rows added by earlier runs, then VACUUM ANALYZE and CHECKPOINT, before each run")
 	flag.Parse()
 
 	if *dsn == "" {
 		slog.Error("-dsn is required")
 		os.Exit(2)
 	}
-	var tl tool
+	var benchmark benchmarkTool
 	switch *toolName {
 	case "hammerdb":
-		tl = newHammerDB(*dsn, *warehouses)
+		benchmark = newHammerDB(*dsn, *warehouses)
 	case "pgbench":
-		tl = newPgbench(*dsn)
+		benchmark = newPgbench(*dsn)
 	default:
 		slog.Error("-tool must be hammerdb or pgbench", "tool", *toolName)
 		os.Exit(2)
 	}
-	*rampUp = cmp.Or(*rampUp, tl.rampUp)
-	*duration = cmp.Or(*duration, tl.duration)
+	*rampUp = cmp.Or(*rampUp, benchmark.rampUp)
+	*duration = cmp.Or(*duration, benchmark.duration)
 
 	// SIGTERM is how a container is asked to stop.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	cfg := search.Config{
-		MinClients: cmp.Or(*minClients, tl.minClients),
-		MaxClients: cmp.Or(*maxClients, tl.maxClients),
+	cfg := peakfinder.Config{
+		MinClients: cmp.Or(*minClients, benchmark.minClients),
+		MaxClients: cmp.Or(*maxClients, benchmark.maxClients),
 		Resolution: *resolution,
 		MaxTrials:  *maxTrials,
 		Tolerance:  *tolerance,
 		Threshold:  *threshold,
 	}
 	start := time.Now()
-	res := result{Workload: tl.workload, Phase: "search"}
+	res := result{Workload: benchmark.workload, Phase: "find-peak"}
 	baseline, err := hammerdb.RoundTrip(ctx, *dsn)
 	if err != nil {
 		res.Aborted = true
@@ -115,33 +115,33 @@ func main() {
 		slog.Error("baseline failed", "error", err)
 		os.Exit(1)
 	}
-	if err := tl.prepare(ctx); err != nil {
+	if err := benchmark.prepare(ctx); err != nil {
 		res.Aborted = true
 		res.Error = err.Error()
 		emit(res)
 		slog.Error("prepare failed", "error", err)
 		os.Exit(1)
 	}
-	found, err := search.Run(ctx, cfg, func(ctx context.Context, clients int) (float64, error) {
-		maintenanceSeconds := 0.0
-		if *maintenance {
-			maintenanceStart := time.Now()
-			checkpointed, err := tl.maintain(ctx)
+	found, err := peakfinder.Find(ctx, cfg, func(ctx context.Context, clients int) (float64, error) {
+		resetSeconds := 0.0
+		if *reset {
+			resetStart := time.Now()
+			checkpointed, err := benchmark.reset(ctx)
 			if err != nil {
-				return 0, fmt.Errorf("maintenance before %d clients: %w", clients, err)
+				return 0, fmt.Errorf("reset before %d clients: %w", clients, err)
 			}
-			maintenanceSeconds = time.Since(maintenanceStart).Seconds()
-			slog.Info("maintenance done", "clients", clients, "seconds", maintenanceSeconds, "checkpoint", checkpointed)
+			resetSeconds = time.Since(resetStart).Seconds()
+			slog.Info("reset done", "clients", clients, "seconds", resetSeconds, "checkpoint", checkpointed)
 		}
 		runStart := time.Now()
-		metrics, err := tl.run(ctx, clients, *rampUp, *duration)
+		metrics, err := benchmark.run(ctx, clients, *rampUp, *duration)
 		if err != nil {
 			return 0, fmt.Errorf("%d clients: %w", clients, err)
 		}
 		current := trial{Clients: clients, Metrics: metrics, ElapsedS: time.Since(runStart).Seconds()}
 		maps.Copy(current.Metrics, baseline)
-		if *maintenance {
-			current.Metrics["maintenance_s"] = maintenanceSeconds
+		if *reset {
+			current.Metrics["reset_s"] = resetSeconds
 		}
 		for _, earlier := range res.Trials {
 			current.Repeat = current.Repeat || earlier.Clients == clients
@@ -151,17 +151,17 @@ func main() {
 			Workload string `json:"workload"`
 			Phase    string `json:"phase"`
 			trial
-		}{tl.workload, "trial", current})
-		return metrics[tl.throughput], nil
+		}{benchmark.workload, "trial", current})
+		return metrics[benchmark.throughputMetric], nil
 	})
 	res.ElapsedS = time.Since(start).Seconds()
 	if found.PeakClients > 0 {
 		res.Metrics = map[string]float64{
-			"peak_clients":          float64(found.PeakClients),
-			"peak_" + tl.throughput: found.PeakThroughput,
-			"saturation_clients":    float64(found.SaturationClients),
-			"decline_clients":       float64(found.DeclineClients),
-			"drift":                 found.Drift,
+			"peak_clients":                       float64(found.PeakClients),
+			"peak_" + benchmark.throughputMetric: found.PeakThroughput,
+			"saturation_clients":                 float64(found.SaturationClients),
+			"decline_clients":                    float64(found.DeclineClients),
+			"drift":                              found.Drift,
 		}
 		maps.Copy(res.Metrics, baseline)
 	}
@@ -172,7 +172,7 @@ func main() {
 	}
 	emit(res)
 	if err != nil {
-		slog.Error("search failed", "error", err)
+		slog.Error("peak search failed", "error", err)
 		os.Exit(1)
 	}
 }

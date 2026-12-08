@@ -43,12 +43,12 @@ type SaveTPCCInput struct {
 	Run              BenchResult         // nopm, tpm, latencies
 }
 
-// SaveSearchInput persists a tester search: its trials and its result.
-type SaveSearchInput struct {
+// SavePeakThroughputInput persists a peak search: its trials and its result.
+type SavePeakThroughputInput struct {
 	RunID            uuid.UUID
 	Provider         provider.DBServiceName
 	HighAvailability bool
-	Search           BenchContainerInput // tool, size, ramp-up, duration, search bounds
+	Bench            BenchContainerInput // tool, size, ramp-up, duration, peak finder bounds
 	Build            BenchResult         // the build's elapsed_s
 	Result           BenchResult         // the tester's trials and peak, saturation, decline
 }
@@ -97,14 +97,14 @@ func (a *StateDBActivities) SaveTPCCResult(ctx context.Context, input SaveTPCCIn
 	return state.SaveTPCCResult(ctx, a.statePool, input.RunID, row)
 }
 
-// SaveSearch writes each trial of a search as a search_trials row, in run
-// order, and the search result as a searches row.
-func (a *StateDBActivities) SaveSearch(ctx context.Context, input SaveSearchInput) error {
-	throughput := map[string]string{"hammerdb": "nopm", "pgbench": "tps"}[input.Search.Tool]
-	var trials []state.TrialRow
+// SavePeakThroughput writes each trial of a peak search as a peak_throughput_trials row, in run
+// order, and its result as a peak_throughput_results row.
+func (a *StateDBActivities) SavePeakThroughput(ctx context.Context, input SavePeakThroughputInput) error {
+	throughput := map[string]string{"hammerdb": "nopm", "pgbench": "tps"}[input.Bench.BenchmarkTool]
+	var trials []state.PeakThroughputTrialRow
 	measured := 0
 	for _, trial := range input.Result.Trials {
-		trials = append(trials, state.TrialRow{
+		trials = append(trials, state.PeakThroughputTrialRow{
 			Clients:    trial.Clients,
 			Repeat:     trial.Repeat,
 			Throughput: trial.Metrics[throughput],
@@ -115,32 +115,32 @@ func (a *StateDBActivities) SaveSearch(ctx context.Context, input SaveSearchInpu
 		}
 	}
 	metrics := input.Result.Metrics
-	search := state.SearchRow{
-		Tool:              input.Search.Tool,
+	row := state.PeakThroughputRow{
+		BenchmarkTool:     input.Bench.BenchmarkTool,
 		Provider:          string(input.Provider),
 		HighAvailability:  input.HighAvailability,
-		RampUpSeconds:     int(input.Search.RampUp.Seconds()),
-		DurationSeconds:   int(input.Search.Duration.Seconds()),
+		RampUpSeconds:     int(input.Bench.RampUp.Seconds()),
+		DurationSeconds:   int(input.Bench.Duration.Seconds()),
 		BuildSeconds:      input.Build.ElapsedS,
-		MinClients:        input.Search.Search.MinClients,
-		MaxClients:        input.Search.Search.MaxClients,
-		Threshold:         input.Search.Search.Threshold,
+		MinClients:        input.Bench.PeakFinder.MinClients,
+		MaxClients:        input.Bench.PeakFinder.MaxClients,
+		Threshold:         input.Bench.PeakFinder.Threshold,
 		PeakClients:       int(metrics["peak_clients"]),
 		PeakThroughput:    metrics["peak_"+throughput],
 		SaturationClients: int(metrics["saturation_clients"]),
 		Trials:            measured,
 		Drift:             metrics["drift"],
 	}
-	if input.Search.Warehouses > 0 {
-		search.Warehouses = &input.Search.Warehouses
+	if input.Bench.Warehouses > 0 {
+		row.Warehouses = &input.Bench.Warehouses
 	}
-	if input.Search.Scale > 0 {
-		search.Scale = &input.Search.Scale
+	if input.Bench.Scale > 0 {
+		row.Scale = &input.Bench.Scale
 	}
 	if decline := int(metrics["decline_clients"]); decline > 0 {
-		search.DeclineClients = &decline
+		row.DeclineClients = &decline
 	}
-	return state.SaveSearch(ctx, a.statePool, input.RunID, search, trials)
+	return state.SavePeakThroughput(ctx, a.statePool, input.RunID, row, trials)
 }
 
 // tpccRow fills the run settings and measurements shared by every TPROC-C row.
