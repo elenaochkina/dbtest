@@ -48,6 +48,7 @@ const (
 	Aurora   DBServiceName = "aurora"
 	CloudSQL DBServiceName = "cloudsql"
 	AlloyDB  DBServiceName = "alloydb"
+	Neon     DBServiceName = "neon"
 )
 
 // CloudName identifies a cloud.
