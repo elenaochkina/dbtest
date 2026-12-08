@@ -31,6 +31,10 @@ talking to.
 Your job: learn what the customer's application does, turn it into tables,
 synthetic data and transactions, and check that they run.
 
+**Needs:** a shell with `git` and network access to read the code, and
+Docker with the Postgres 18 client tools for step 5. Without them, tell the
+customer at the start what you can't do.
+
 There are two ways to learn it. If the request already names a repository
 (a local path or a URL) or says which way, take that way without asking.
 Otherwise offer both and let the customer choose:
@@ -49,12 +53,14 @@ can't tell you, such as how often each operation runs.
 **Stop and wait for the customer's answer** at each of these points; never
 fill in an answer yourself:
 
-- the questions of step 1;
-- the list of operations (2A step 4) and how often each runs (2A step 5);
-- the design plan (step 3);
+- the questions of step 1, for an interview (2B) only;
+- the design plan (step 3), which for a repository also lists the
+  operations you found and anything the code couldn't tell you. Give every
+  open point a proposed answer, so the customer can reply "yes"; ask an
+  open question only when no answer is reasonable;
 - building or pushing an image, and starting any run (step 5).
 
-Names in this skill's examples (`school-enrollment`, the shop's `browse.sql`)
+Names in this skill's examples (`school_enrollment`, the shop's `browse.sql`)
 are examples only, not existing workloads.
 
 ## Rules
@@ -82,18 +88,18 @@ are examples only, not existing workloads.
 
 ## 1. Ask the customer which way
 
-Unless the request already settles it, explain the two ways (A. explore
-their repository, B. interview) and ask which they prefer. For A, ask for
-the repository's local path or URL and which parts you may read. Either
-way, ask:
+If the request gives a repository, go straight to 2A and ask nothing
+yet: read the code first, and put what it can't answer into the plan of
+step 3 as a proposal the customer can change. Otherwise explain the two
+ways (A. explore their repository, B. interview) and ask which they prefer.
+For A, ask for the repository's local path or URL and which parts you may
+read. For B, ask:
 
 - **which part of the application** matters most for this test (checkout,
   enrollment, reporting, an API's hot path);
 - **the data size to test at:** their current size, or a planned one;
 - **what a good result is:** a target throughput, or a latency limit such as
-  "p95 under 50 ms";
-- **a name** for the workload: lowercase letters, digits and dashes, such as
-  `school-enrollment`.
+  "p95 under 50 ms".
 
 ## 2A. Explore their repository
 
@@ -103,12 +109,15 @@ First see what kind of repository it is:
 
 - **an application:** follow the steps below on its code;
 - **a benchmark or load generator** with several separate benchmarks: each
-  benchmark becomes its own workload. Ask which ones to model; don't mix
-  them into one workload with weights;
+  benchmark that sends SQL to Postgres becomes its own workload. Model all
+  of them unless the request names some, and don't mix them into one
+  workload with weights;
 - **code whose queries a library sends** (a workflow engine, a job queue;
   not an ORM, whose calls you translate in step 3): steps 1 to 4 read the
   library's code, at the version from step 0. Its migrations hold the schema
-  and its database module holds the queries.
+  and its database module holds the queries. Find the library's repository
+  in its package page (PyPI, npm) or its own `pyproject.toml` or
+  `package.json`.
 
 **0. Pin the version.** Model the version the customer runs, not the latest
 code: schemas and queries change between releases. Ask the customer, or
@@ -123,7 +132,12 @@ Read the code at exactly that version:
 - if there is no tag (pre-releases often have none), the published package:
   download it from the registry (PyPI, npm, Maven Central) and unpack it.
   A lock file often gives the package's URL and hash: download that URL and
-  check the hash. Never install it or run it.
+  check the hash. Never install it or run it;
+- if you can't clone or download, read single files through their raw URLs
+  (`https://raw.githubusercontent.com/<owner>/<repo>/<tag or commit>/<path>`).
+  If the exact version has no tag or commit you can reach, use the nearest
+  earlier one and say which in the plan. If you can't read the lock file,
+  use the version of the code you have and say so.
 
 Write the version into `workload.json`'s `description`, so every result
 shows what was modelled.
@@ -184,7 +198,8 @@ the workload.
 
 **4. Group the queries into operations.** Follow the code from each entry
 point (a request handler, a background job, a consumer) to the queries it
-calls. For each main operation, list:
+calls. An operation runs until its work is done: a started job or workflow
+includes the writes that record its result. For each main operation, list:
 
 - its statements in order, one per database call. ORM code often makes
   several round trips for one request (load the object, then each
@@ -195,12 +210,14 @@ calls. For each main operation, list:
 - which rows each picks: by primary key, by a foreign key, a range, a search.
 
 Work the statements out by reading the code; don't run the application to
-capture them. Show the customer the list of operations and their queries,
-and agree which ones the workload covers.
+capture them. The list of operations and their queries goes into the plan
+of step 3.
 
-**5. Ask how often each runs.** Code shows what an operation does, not how
-often it runs. Ask the customer for the relative frequency of the main
-operations, or for their API traffic numbers.
+**5. How often each runs.** Judge it from the repository: a benchmark's
+own mix, how the code calls each operation (every request, once per job, on
+a schedule), rate limits and batch sizes in its config, and what the README
+and docs say about traffic. Propose the weights in the plan of step 3 with
+your reasons; the customer can correct them.
 
 ## 2B. Interview
 
@@ -236,9 +253,11 @@ often) and correct it until the customer agrees.
   wants to test. Every value must be at least 1.
 - **Transactions:** 1 to 6 scripts, one per main operation. Weights are
   integers proportional to how often each runs: 50 views to 1 enrollment is
-  weights 50 and 1. They come from the customer's answer (2A step 5 or 2B);
-  never invent them. From 2A, each script runs an operation's statements in
-  the same order and transactions as the code.
+  weights 50 and 1. From 2A, set them by your judgement of the repository
+  (2A step 5) and give the reason for each in the plan; from 2B, take them
+  from the customer's answers. From 2A, each
+  script runs an operation's statements in the same order and transactions
+  as the code.
 - **Loops and polling:** pgbench can't loop or wait. Model one pass of a
   loop or poll per script. A poll that may find nothing must still succeed
   when it does.
@@ -246,9 +265,12 @@ often) and correct it until the customer agrees.
   with `random_zipfian(1, :classes, 1.1)` or
   `random_exponential(1, :classes, 5)` instead of `random()`.
 
-Write the plan out for the customer (tables, variables with defaults,
-scripts with weights, and which operation of theirs each script stands for)
-and get their agreement before writing files.
+Write the plan out for the customer (the workload's name, tables with
+their columns and indexes listed by name, variables with defaults, scripts
+with weights, and which operation of theirs each script stands for). For a
+repository, add the version you read and propose what the code couldn't
+tell you: the data size, and the target (the highest throughput, unless the
+code or request says otherwise). Get their agreement before writing files.
 
 ## 4. Write the folder
 
@@ -260,6 +282,11 @@ pgbench/workloads/local/<name>/
   reset.sql
   <one .sql file per transaction>
 ```
+
+Name the workload yourself, from the application, repository or benchmark:
+lowercase words joined with `_`, such as `school_enrollment`. Name the
+transaction files the same way (`place_order.sql`). Give the name in the
+plan; don't ask for one.
 
 Put nothing else in the folder: every file changes the workload's hash.
 File names must not start with `.` or `_`; the image leaves those out.
@@ -342,7 +369,10 @@ to its state right after the load, so every run starts from the same point.
 ### Transaction scripts
 
 pgbench script syntax: `\set` lines choose values, then the SQL runs with
-them. Variables from `workload.json` are available as `:name`.
+them. Variables from `workload.json` are available as `:name`. Write every
+variable as `:name`: pgbench has no `:'name'` or `:"name"` (those are
+psql). With `prepared`, a variable is sent as a parameter, so text needs no
+quotes.
 
 ```sql
 \set customer random(1, :customers)
@@ -355,12 +385,16 @@ UPDATE products SET stock = stock - :quantity WHERE id = :product;
 END;
 ```
 
-- One business operation per file.
+- One business operation per file. It acts on rows that the load or an
+  earlier operation created; don't insert a row only to have something to
+  act on.
 - **Keep the application's transaction boundaries.** Write `BEGIN; ... END;`
-  exactly where the code opens a transaction, even around one statement.
-  Where it autocommits, write the statements without `BEGIN`. Each commit
-  waits for its own WAL flush, so merging transactions would make the
-  database look faster than it is for this application.
+  exactly where the code opens a transaction, even around one statement:
+  one block per transaction in the code, never two of the code's
+  transactions in one block. Where it autocommits, write the statements
+  without `BEGIN`. Each commit waits for its own WAL flush, so merging
+  transactions would make the database look faster than it is for this
+  application.
 - **Pass generated values with `\gset`.** When a later statement needs a
   value the database generated (an ID, a timestamp), end the first
   statement with `RETURNING ... \gset` instead of `;`. Each returned
@@ -375,6 +409,10 @@ END;
   can return none.
 - pgbench can't generate UUIDs; where the application generates them in the
   client, use `gen_random_uuid()` in the SQL.
+- Take each written value from the code at the pinned version. A value that
+  depends on the runtime (a default from an environment variable or config,
+  the format of serialized data) comes from the runtime and config the
+  repository pins, such as its Python version, not from yours.
 - Every statement must succeed every time. Apart from serialization
   failures and deadlocks, which pgbench counts as failed transactions, an
   error aborts the client, and an aborted client fails the whole run. Avoid
@@ -418,8 +456,12 @@ pgbench --no-vacuum -c 4 -T 20 -M prepared \
 psql -X -q -v ON_ERROR_STOP=1 -1 -v customers=1000 -v products=100 -f $W/reset.sql -d "$DSN"
 ```
 
-If pgbench reports `prepared statement "P_1" does not exist`, a table or
-column in the script is missing: the load failed or the script has a typo.
+If pgbench reports `prepared statement "P_1" does not exist`, the
+statement before it failed: look at the first error above it, such as a
+missing table or column, or a syntax error.
+
+If you can't run this check, read every script against each rule of
+"Transaction scripts" and list in the report the rules you checked.
 
 It passes when:
 
@@ -431,7 +473,8 @@ It passes when:
 For a workload with no starting data, the data grows during each run:
 measure bytes per transaction after the pgbench run
 (`pg_total_relation_size` of each table divided by its row count) and
-multiply by the expected rate and the run length.
+multiply by the throughput the customer expects, or the one the local check
+reached, and the run length.
 
 Otherwise, estimate the full size: load with variables 10 times larger, check
 `SELECT pg_size_pretty(pg_database_size(current_database()));`, and scale
