@@ -10,7 +10,6 @@ import (
 	"github.com/elenaochkina/dbtest/provider"
 	dbtemporal "github.com/elenaochkina/dbtest/temporal"
 	"github.com/elenaochkina/dbtest/temporal/workflows"
-	"github.com/elenaochkina/dbtest/workload"
 
 	"go.temporal.io/sdk/client"
 )
@@ -24,12 +23,8 @@ func main() {
 	memoryMiB := flag.Int("memory-mib", 8192, "cluster memory (MiB)")
 	diskGiB := flag.Int("disk-gib", 0, "cluster disk (GiB); 0 = provider default")
 	pgVersion := flag.String("pg-version", "18", "postgres engine version")
-	seed := flag.Int64("seed", 42, "random seed for warehouse data")
-	warehouses := flag.Int("warehouses", 5, "number of warehouses to seed")
 	scaleFactor := flag.Int("scale", 1, "pgbench scale factor")
-	clients := flag.Int("clients", 4, "pgbench client count")
-	duration := flag.Duration("duration", 15*time.Second, "pgbench run duration")
-	workflowName := flag.String("workflow", "pgbench", "workflow to run (pgbench, recovery)")
+	workflowName := flag.String("workflow", "recovery", "workflow to run (recovery)")
 	workflowID := flag.String("id", "", "workflow id (default: workflow name)")
 
 	// recovery only.
@@ -44,11 +39,6 @@ func main() {
 
 	if *workflowID == "" {
 		*workflowID = *workflowName
-	}
-
-	if *warehouses < 1 {
-		slog.Error("warehouses must be > 0 (needed to seed data and compute the stock delta)")
-		os.Exit(1)
 	}
 
 	hostPort := os.Getenv("TEMPORAL_ADDRESS")
@@ -70,23 +60,11 @@ func main() {
 		PostgresVersion:  *pgVersion,
 		HighAvailability: *highAvailability,
 	}
-	workloadCfg := workload.Config{
-		Seed:        *seed,
-		Warehouses:  *warehouses,
-		ScaleFactor: *scaleFactor,
-		Clients:     *clients,
-		Duration:    *duration,
-	}
-
-	// Both workflows take the same config shape; pick which one to start.
 	var (
 		wf  any
 		cfg any
 	)
 	switch *workflowName {
-	case "pgbench":
-		wf = workflows.PgBenchWorkflow
-		cfg = workflows.PgBenchWorkflowConfig{Cloud: provider.CloudName(*cloudName), Provider: provider.DBServiceName(*providerName), Request: request, Workload: workloadCfg}
 	case "recovery":
 		wf = workflows.RecoveryWorkflow
 		cfg = workflows.RecoveryWorkflowConfig{

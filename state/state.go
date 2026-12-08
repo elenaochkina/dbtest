@@ -45,52 +45,6 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		return fmt.Errorf("migrate runs table: %w", err)
 	}
 
-	_, err = pool.Exec(ctx, `
-		CREATE TABLE IF NOT EXISTS checkpoints (
-			id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-			run_id      UUID        NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
-			name        TEXT        NOT NULL,
-			row_count   BIGINT      NOT NULL,
-			stock_sum   BIGINT      NOT NULL,
-			captured_at TIMESTAMPTZ NOT NULL DEFAULT now()
-		)
-	`)
-	if err != nil {
-		return fmt.Errorf("migrate checkpoints table: %w", err)
-	}
-
-	_, err = pool.Exec(ctx, `
-		CREATE TABLE IF NOT EXISTS benchmark_results (
-			id                UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-			run_id            UUID        NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
-			provider          TEXT        NOT NULL,
-			tps               FLOAT8      NOT NULL,
-			latency_avg_ms    FLOAT8      NOT NULL,
-			latency_stddev_ms FLOAT8      NOT NULL,
-			scale_factor      INT         NOT NULL,
-			clients           INT         NOT NULL,
-			duration_seconds  FLOAT8      NOT NULL,
-			created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
-		)
-	`)
-	if err != nil {
-		return fmt.Errorf("migrate benchmark_results table: %w", err)
-	}
-
-	_, err = pool.Exec(ctx, `
-		CREATE TABLE IF NOT EXISTS fingerprints (
-			id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-			run_id      UUID        NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
-			name        TEXT        NOT NULL,
-			table_name  TEXT        NOT NULL,
-			digest      TEXT        NOT NULL,
-			captured_at TIMESTAMPTZ NOT NULL DEFAULT now()
-		)
-	`)
-	if err != nil {
-		return fmt.Errorf("migrate fingerprints table: %w", err)
-	}
-
 	// probe_interval_ms is the resolution of the two downtime figures, so rows
 	// recorded at different intervals are not comparable and the query has to be
 	// able to tell. UNIQUE (run_id, repetition) makes a retried insert a no-op.
@@ -143,6 +97,61 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	`)
 	if err != nil {
 		return fmt.Errorf("migrate tpcc_results table: %w", err)
+	}
+
+	// Rename the peak search tables of installations created before the rename.
+	for _, stmt := range []string{
+		`ALTER TABLE IF EXISTS searches RENAME TO peak_throughput_results`,
+		`ALTER TABLE IF EXISTS search_trials RENAME TO peak_throughput_trials`,
+	} {
+		if _, err = pool.Exec(ctx, stmt); err != nil {
+			return fmt.Errorf("rename peak search tables: %w", err)
+		}
+	}
+
+	_, err = pool.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS peak_throughput_results (
+			id                 UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+			run_id             UUID        NOT NULL UNIQUE REFERENCES runs(id) ON DELETE CASCADE,
+			tool               TEXT        NOT NULL,
+			provider           TEXT        NOT NULL,
+			high_availability  BOOLEAN     NOT NULL,
+			warehouses         INT,
+			scale              INT,
+			rampup_seconds     INT         NOT NULL,
+			duration_seconds   INT         NOT NULL,
+			build_seconds      FLOAT8      NOT NULL,
+			min_clients        INT         NOT NULL,
+			max_clients        INT         NOT NULL,
+			threshold          FLOAT8      NOT NULL,
+			peak_clients       INT         NOT NULL,
+			peak_throughput    FLOAT8      NOT NULL,
+			saturation_clients INT         NOT NULL,
+			decline_clients    INT,
+			trials             INT         NOT NULL,
+			drift              FLOAT8      NOT NULL,
+			created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+		)
+	`)
+	if err != nil {
+		return fmt.Errorf("migrate peak_throughput_results table: %w", err)
+	}
+
+	_, err = pool.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS peak_throughput_trials (
+			id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+			run_id     UUID        NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+			trial      INT         NOT NULL,
+			clients    INT         NOT NULL,
+			repeat     BOOLEAN     NOT NULL,
+			throughput FLOAT8      NOT NULL,
+			metrics    JSONB       NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			UNIQUE (run_id, trial)
+		)
+	`)
+	if err != nil {
+		return fmt.Errorf("migrate peak_throughput_trials table: %w", err)
 	}
 
 	_, err = pool.Exec(ctx, `

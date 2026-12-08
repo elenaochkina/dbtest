@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/elenaochkina/dbtest/benchmark/peakfinder"
 	"github.com/elenaochkina/dbtest/harness"
 	"github.com/elenaochkina/dbtest/probe"
 	"github.com/elenaochkina/dbtest/provider"
@@ -58,13 +59,17 @@ type BenchContainerInput struct {
 	// address the worker uses.
 	DSN      string
 	Workload string // pgbench, warehouse or tpcc
-	Init     bool   // runs only the setup phase
+	// BenchmarkTool is the tester's benchmark tool: hammerdb or pgbench.
+	BenchmarkTool string
+	Init          bool // runs only the setup phase
 	// Scale sets how much data pgbench writes.
 	Scale      int
 	Warehouses int
 	Clients    int
 	Duration   time.Duration
 	RampUp     time.Duration
+	// PeakFinder runs the tester image's peak search instead of one bench run.
+	PeakFinder *peakfinder.Config
 }
 
 // BenchResult is the JSON line bench prints when it exits.
@@ -75,6 +80,16 @@ type BenchResult struct {
 	ElapsedS float64            `json:"elapsed_s"`
 	Aborted  bool               `json:"aborted"`
 	Error    string             `json:"error,omitempty"`
+	// Trials holds the tester's timed runs.
+	Trials []BenchTrial `json:"trials,omitempty"`
+}
+
+// BenchTrial is one timed run of a peak search.
+type BenchTrial struct {
+	Clients  int                `json:"clients"`
+	Repeat   bool               `json:"repeat,omitempty"`
+	Metrics  map[string]float64 `json:"metrics"`
+	ElapsedS float64            `json:"elapsed_s"`
 }
 
 // ContainerInput is the input to a Stop activity.
@@ -368,6 +383,9 @@ func probeSpec(in ProbeInput) harness.Spec {
 }
 
 func benchSpec(in BenchContainerInput) harness.Spec {
+	if in.PeakFinder != nil {
+		return peakFinderSpec(in)
+	}
 	args := []string{"-dsn", in.DSN}
 	if in.Init {
 		args = append(args, "-init")
@@ -390,6 +408,31 @@ func benchSpec(in BenchContainerInput) harness.Spec {
 	if in.Workload == "tpcc" {
 		args = append(args, "-rampup", in.RampUp.String())
 	}
+	return harness.Spec{
+		Image:     in.Image,
+		Name:      in.Name,
+		Args:      args,
+		SelfExits: true,
+	}
+}
+
+// peakFinderSpec runs the tester image's peak search.
+func peakFinderSpec(in BenchContainerInput) harness.Spec {
+	settings := in.PeakFinder
+	args := []string{"-dsn", in.DSN, "-tool", in.BenchmarkTool}
+	if in.BenchmarkTool == "hammerdb" {
+		args = append(args, "-warehouses", strconv.Itoa(in.Warehouses))
+	}
+	args = append(args,
+		"-min-clients", strconv.Itoa(settings.MinClients),
+		"-max-clients", strconv.Itoa(settings.MaxClients),
+		"-resolution", strconv.Itoa(settings.Resolution),
+		"-max-trials", strconv.Itoa(settings.MaxTrials),
+		"-tolerance", strconv.FormatFloat(settings.Tolerance, 'f', -1, 64),
+		"-threshold", strconv.FormatFloat(settings.Threshold, 'f', -1, 64),
+		"-rampup", in.RampUp.String(),
+		"-duration", in.Duration.String(),
+	)
 	return harness.Spec{
 		Image:     in.Image,
 		Name:      in.Name,

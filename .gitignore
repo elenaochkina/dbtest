@@ -2,7 +2,6 @@
 *.exe
 *.out
 /bench
-/runbenchmark
 /starter
 /worker
 
