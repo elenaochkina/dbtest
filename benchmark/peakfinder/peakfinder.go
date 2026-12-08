@@ -1,6 +1,6 @@
-// Package search finds the client count with the most throughput by running
+// Package peakfinder finds the client count with the most throughput by running
 // a timed benchmark at chosen client counts.
-package search
+package peakfinder
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"slices"
 )
 
-// Config bounds a client search.
+// Config bounds a peak search over client counts.
 type Config struct {
 	MinClients int
 	MaxClients int
@@ -43,41 +43,41 @@ type Result struct {
 	Drift float64
 }
 
-// Validate reports a config Run cannot use.
+// Validate reports a config Find cannot use.
 func (cfg Config) Validate() error {
 	switch {
 	case cfg.MinClients < 1 || cfg.MaxClients < cfg.MinClients:
-		return errors.New("search needs 1 <= min clients <= max clients")
+		return errors.New("peak finder needs 1 <= min clients <= max clients")
 	case cfg.Resolution < 1:
-		return errors.New("search needs a resolution of at least 1 client")
+		return errors.New("peak finder needs a resolution of at least 1 client")
 	case cfg.MaxTrials < 3:
-		return errors.New("search needs at least 3 trials")
+		return errors.New("peak finder needs at least 3 trials")
 	case cfg.Tolerance < 0 || cfg.Tolerance >= 0.5:
-		return errors.New("search needs a tolerance from 0 to 0.5")
+		return errors.New("peak finder needs a tolerance from 0 to 0.5")
 	case cfg.Threshold <= 0 || cfg.Threshold >= 1:
-		return errors.New("search needs a threshold between 0 and 1")
+		return errors.New("peak finder needs a threshold between 0 and 1")
 	}
 	return nil
 }
 
-// Run runs trial at chosen client counts to find the peak, saturation and
+// Find runs trial at chosen client counts to find the peak, saturation and
 // decline points. It doubles clients from MinClients until throughput falls
 // below Threshold of the best run, bisects around the best run, then
 // bisects the rising side for saturation and the falling side for decline.
 // It runs no client count twice except the peak, once more at the end, to
 // measure drift. trial runs one client count and returns its throughput. On
-// an error Run returns the trials so far with it.
-func Run(ctx context.Context, cfg Config, trial func(context.Context, int) (float64, error)) (Result, error) {
+// an error Find returns the trials so far with it.
+func Find(ctx context.Context, cfg Config, trial func(context.Context, int) (float64, error)) (Result, error) {
 	if err := cfg.Validate(); err != nil {
 		return Result{}, err
 	}
-	s := &searcher{cfg: cfg, trial: trial, throughput: map[int]float64{}}
+	s := &peakFinder{cfg: cfg, trial: trial, throughput: map[int]float64{}}
 	if err := s.run(ctx); err != nil {
 		return s.result(), err
 	}
 	res := s.result()
 	if res.PeakThroughput == 0 {
-		return res, errors.New("search: no run had any throughput")
+		return res, errors.New("peak finder: no run had any throughput")
 	}
 	again, err := trial(ctx, res.PeakClients)
 	if err != nil {
@@ -87,7 +87,7 @@ func Run(ctx context.Context, cfg Config, trial func(context.Context, int) (floa
 	return res, nil
 }
 
-type searcher struct {
+type peakFinder struct {
 	cfg        Config
 	trial      func(context.Context, int) (float64, error)
 	trials     []Trial
@@ -97,7 +97,7 @@ type searcher struct {
 var errBudget = errors.New("trial budget spent")
 
 // measure runs clients once and returns its throughput.
-func (s *searcher) measure(ctx context.Context, clients int) (float64, error) {
+func (s *peakFinder) measure(ctx context.Context, clients int) (float64, error) {
 	if throughput, ok := s.throughput[clients]; ok {
 		return throughput, nil
 	}
@@ -114,7 +114,7 @@ func (s *searcher) measure(ctx context.Context, clients int) (float64, error) {
 }
 
 // run runs trials until every bisection reaches Resolution or the budget is spent.
-func (s *searcher) run(ctx context.Context) error {
+func (s *peakFinder) run(ctx context.Context) error {
 	err := s.bracket(ctx)
 	if err == nil {
 		err = s.refinePeak(ctx)
@@ -132,7 +132,7 @@ func (s *searcher) run(ctx context.Context) error {
 }
 
 // bracket doubles clients until throughput falls below Threshold of the best run.
-func (s *searcher) bracket(ctx context.Context) error {
+func (s *peakFinder) bracket(ctx context.Context) error {
 	best := 0.0
 	for clients := s.cfg.MinClients; ; clients *= 2 {
 		clients = min(clients, s.cfg.MaxClients)
@@ -150,7 +150,7 @@ func (s *searcher) bracket(ctx context.Context) error {
 // refinePeak bisects the gaps beside the best run, the higher neighbour first.
 // A neighbour above within Tolerance of the peak is a plateau, and its gap is
 // left alone.
-func (s *searcher) refinePeak(ctx context.Context) error {
+func (s *peakFinder) refinePeak(ctx context.Context) error {
 	for {
 		peak := s.peak()
 		below, above := s.neighbours(peak)
@@ -176,7 +176,7 @@ func (s *searcher) refinePeak(ctx context.Context) error {
 
 // refineSaturation bisects between the last run below the threshold and the
 // first at or above it, on the rising side of the peak.
-func (s *searcher) refineSaturation(ctx context.Context) error {
+func (s *peakFinder) refineSaturation(ctx context.Context) error {
 	for {
 		peak := s.peak()
 		target := s.cfg.Threshold * s.throughput[peak]
@@ -202,7 +202,7 @@ func (s *searcher) refineSaturation(ctx context.Context) error {
 
 // refineDecline bisects between the peak and the first run above it that is
 // below the threshold.
-func (s *searcher) refineDecline(ctx context.Context) error {
+func (s *peakFinder) refineDecline(ctx context.Context) error {
 	for {
 		peak := s.peak()
 		target := s.cfg.Threshold * s.throughput[peak]
@@ -227,7 +227,7 @@ func (s *searcher) refineDecline(ctx context.Context) error {
 }
 
 // measured returns the client counts run so far, ascending.
-func (s *searcher) measured() []int {
+func (s *peakFinder) measured() []int {
 	counts := make([]int, 0, len(s.throughput))
 	for clients := range s.throughput {
 		counts = append(counts, clients)
@@ -237,7 +237,7 @@ func (s *searcher) measured() []int {
 }
 
 // peak returns the fewest clients within Tolerance of the highest throughput.
-func (s *searcher) peak() int {
+func (s *peakFinder) peak() int {
 	best := 0.0
 	for _, throughput := range s.throughput {
 		best = max(best, throughput)
@@ -252,7 +252,7 @@ func (s *searcher) peak() int {
 
 // neighbours returns the measured client counts just below and above clients,
 // or 0 where there is none.
-func (s *searcher) neighbours(clients int) (int, int) {
+func (s *peakFinder) neighbours(clients int) (int, int) {
 	below, above := 0, 0
 	for _, c := range s.measured() {
 		if c < clients {
@@ -266,7 +266,7 @@ func (s *searcher) neighbours(clients int) (int, int) {
 }
 
 // result derives the peak, saturation and decline from every trial so far.
-func (s *searcher) result() Result {
+func (s *peakFinder) result() Result {
 	res := Result{Trials: s.trials}
 	if len(s.throughput) == 0 {
 		return res

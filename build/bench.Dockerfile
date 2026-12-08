@@ -1,5 +1,5 @@
 # Image for cmd/bench, which builds tables, runs pgbench or HammerDB once, or
-# searches for the client count with the most throughput.
+# finds the client count with the most throughput.
 #
 FROM golang:1.25 AS build
 WORKDIR /src

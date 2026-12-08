@@ -55,11 +55,11 @@ func Snapshot(ctx context.Context, dsn string) (Baseline, error) {
 	return base, nil
 }
 
-// Maintain deletes the orders, order lines, new orders and history rows added
+// Reset deletes the orders, order lines, new orders and history rows added
 // since base, resets each district's next order ID, then runs VACUUM ANALYZE
 // and CHECKPOINT. It reports whether the checkpoint ran: a role without the
 // right to checkpoint skips it.
-func Maintain(ctx context.Context, dsn string, base Baseline) (bool, error) {
+func Reset(ctx context.Context, dsn string, base Baseline) (bool, error) {
 	conn, err := connectTPCC(ctx, dsn)
 	if err != nil {
 		return false, err

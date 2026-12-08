@@ -8,10 +8,10 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Maintain empties pgbench_history, then runs VACUUM ANALYZE on the pgbench
+// Reset empties pgbench_history, then runs VACUUM ANALYZE on the pgbench
 // tables and CHECKPOINT. It reports whether the checkpoint ran: a role
 // without the right to checkpoint skips it.
-func Maintain(ctx context.Context, dsn string) (bool, error) {
+func Reset(ctx context.Context, dsn string) (bool, error) {
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		return false, err

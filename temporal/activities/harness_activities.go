@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/elenaochkina/dbtest/experiment/search"
+	"github.com/elenaochkina/dbtest/benchmark/peakfinder"
 	"github.com/elenaochkina/dbtest/harness"
 	"github.com/elenaochkina/dbtest/probe"
 	"github.com/elenaochkina/dbtest/provider"
@@ -57,19 +57,18 @@ type BenchContainerInput struct {
 	Name   string
 	// DSN addresses the database as a sibling container sees it, which is not the
 	// address the worker uses.
-	DSN      string
-	Workload string // pgbench, warehouse or tpcc
-	// Tool is the search's benchmark tool: hammerdb or pgbench.
-	Tool string
-	Init bool // runs only the setup phase
+	DSN           string
+	Workload      string // pgbench, warehouse or tpcc
+	BenchmarkTool string
+	Init          bool // runs only the setup phase
 	// Scale sets how much data pgbench writes.
 	Scale      int
 	Warehouses int
 	Clients    int
 	Duration   time.Duration
 	RampUp     time.Duration
-	// Search runs bench search instead of one bench run.
-	Search *search.Config
+	// PeakFinder runs bench find-peak instead of one bench run.
+	PeakFinder *peakfinder.Config
 }
 
 // BenchResult is the JSON line bench prints when it exits.
@@ -80,11 +79,11 @@ type BenchResult struct {
 	ElapsedS float64            `json:"elapsed_s"`
 	Aborted  bool               `json:"aborted"`
 	Error    string             `json:"error,omitempty"`
-	// Trials holds the search's timed runs.
+	// Trials holds the peak search's timed runs.
 	Trials []BenchTrial `json:"trials,omitempty"`
 }
 
-// BenchTrial is one timed run of a search.
+// BenchTrial is one timed run of a peak search.
 type BenchTrial struct {
 	Clients  int                `json:"clients"`
 	Repeat   bool               `json:"repeat,omitempty"`
@@ -383,8 +382,8 @@ func probeSpec(in ProbeInput) harness.Spec {
 }
 
 func benchSpec(in BenchContainerInput) harness.Spec {
-	if in.Search != nil {
-		return searchSpec(in)
+	if in.PeakFinder != nil {
+		return peakFinderSpec(in)
 	}
 	mode := "run"
 	if in.Init {
@@ -417,11 +416,11 @@ func benchSpec(in BenchContainerInput) harness.Spec {
 	}
 }
 
-// searchSpec runs bench's client search.
-func searchSpec(in BenchContainerInput) harness.Spec {
-	settings := in.Search
-	args := []string{"search", "-dsn", in.DSN, "-tool", in.Tool}
-	switch in.Tool {
+// peakFinderSpec runs bench find-peak.
+func peakFinderSpec(in BenchContainerInput) harness.Spec {
+	settings := in.PeakFinder
+	args := []string{"find-peak", "-dsn", in.DSN, "-tool", in.BenchmarkTool}
+	switch in.BenchmarkTool {
 	case "hammerdb":
 		args = append(args, "-warehouses", strconv.Itoa(in.Warehouses))
 	case "pgbench":

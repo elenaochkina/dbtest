@@ -1,9 +1,9 @@
-// Command bench builds a workload's tables, runs it once, or searches for the
+// Command bench builds a workload's tables, runs it once, or finds the
 // client count with the most throughput:
 //
 //	bench init   -dsn … -workload pgbench -scale 200
 //	bench run    -dsn … -workload tpcc -warehouses 32 -clients 16
-//	bench search -dsn … -tool pgbench -min-clients 8 -max-clients 128
+//	bench find-peak -dsn … -tool pgbench -min-clients 8 -max-clients 128
 //
 // It prints the result as a single JSON line.
 package main
@@ -20,8 +20,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/elenaochkina/dbtest/hammerdb"
-	"github.com/elenaochkina/dbtest/pgbench"
+	"github.com/elenaochkina/dbtest/benchmark/hammerdb"
+	"github.com/elenaochkina/dbtest/benchmark/pgbench"
 )
 
 // result is the contract between bench and the harness. Metrics comes from the
@@ -44,15 +44,15 @@ func main() {
 		bench(os.Args[2:], true)
 	case "run":
 		bench(os.Args[2:], false)
-	case "search":
-		runSearch(os.Args[2:])
+	case "find-peak":
+		runFindPeak(os.Args[2:])
 	default:
 		usage()
 	}
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: bench init|run|search [flags]")
+	fmt.Fprintln(os.Stderr, "usage: bench init|run|find-peak [flags]")
 	os.Exit(2)
 }
 

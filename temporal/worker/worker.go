@@ -18,7 +18,7 @@ func New(temporalClient client.Client, statePool *pgxpool.Pool, tel *telemetry.T
 	w := sdkworker.New(temporalClient, dbtemporal.TaskQueue, sdkworker.Options{})
 	w.RegisterWorkflow(workflows.RecoveryWorkflow)
 	w.RegisterWorkflow(workflows.HammerDBWorkflow)
-	w.RegisterWorkflow(workflows.SearchWorkflow)
+	w.RegisterWorkflow(workflows.PeakThroughputWorkflow)
 	w.RegisterActivity(activities.NewStateDBActivities(statePool, tel))
 	w.RegisterActivity(activities.NewProviderActivities(tel))
 	w.RegisterActivity(activities.NewDurabilityActivities(tel))
