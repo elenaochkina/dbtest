@@ -53,6 +53,9 @@ type step[C any] struct {
 	// show returns the value for the summary; nil uses get.
 	show func(form[C]) string
 	hint string
+	// more returns the steps that follow this one and depend on its value,
+	// such as a workload's variables.
+	more func(form[C]) []step[C]
 }
 
 // form asks for the steps of one workflow and holds the config they fill.
@@ -77,10 +80,22 @@ func openForm[C any](name string, cfg C, steps []step[C], start func(C) service.
 	return f.show(f.steps()[0].name)
 }
 
+// expanded returns every step, each followed by the steps its more returns.
+func (f form[C]) expanded() []step[C] {
+	var expanded []step[C]
+	for _, s := range f.all {
+		expanded = append(expanded, s)
+		if s.more != nil {
+			expanded = append(expanded, s.more(f)...)
+		}
+	}
+	return expanded
+}
+
 // steps returns the steps that apply to the choices made so far, then confirm.
 func (f form[C]) steps() []step[C] {
 	var shown []step[C]
-	for _, s := range f.all {
+	for _, s := range f.expanded() {
 		if (s.when == nil || s.when(f)) && (!s.custom || f.customSize) {
 			shown = append(shown, s)
 		}
@@ -221,7 +236,7 @@ func (f form[C]) Lines() []string {
 // outside the local cloud.
 func (f form[C]) summary() []string {
 	var lines []string
-	for _, s := range f.all {
+	for _, s := range f.expanded() {
 		if s.label == "" || s.when != nil && !s.when(f) {
 			continue
 		}

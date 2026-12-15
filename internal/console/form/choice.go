@@ -12,6 +12,7 @@ var startableWorkflows = []struct {
 	open func(parent Form) Form
 }{
 	{"recovery", openRecoveryForm},
+	{"pgbench", openPgbenchForm},
 }
 
 // Choose returns the workflow list, the first step of "start workflow".
