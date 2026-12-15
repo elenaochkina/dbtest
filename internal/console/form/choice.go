@@ -14,6 +14,7 @@ var startableWorkflows = []struct {
 	{"recovery", openRecoveryForm},
 	{"pgbench", openPgbenchForm},
 	{"search", openSearchForm},
+	{"hammerdb", openHammerDBForm},
 }
 
 // Choose returns the workflow list, the first step of "start workflow".
