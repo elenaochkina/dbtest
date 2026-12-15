@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/elenaochkina/dbtest/internal/console/theme"
 )
 
 func (m model) View() tea.View {
@@ -22,30 +24,30 @@ func (m model) render() string {
 	status := m.statusLines()
 	middleTitle, middle := "ACTIONS", m.actionLines(inner)
 	if m.form != nil {
-		middleTitle, middle = m.form.title(), m.form.lines()
+		middleTitle, middle = m.form.Title(), m.form.Lines()
 	}
 	logHeight := m.height - 4 - len(status) - len(middle)
 	if inner < 20 || logHeight < 1 {
 		return "terminal too small"
 	}
 
-	lines := []string{rule("┌", "┐", "STATUS", "dbtest", m.width)}
+	lines := []string{theme.Rule("┌", "┐", "STATUS", "dbtest", m.width)}
 	for _, line := range status {
-		lines = append(lines, row(line, inner))
+		lines = append(lines, theme.Row(line, inner))
 	}
-	lines = append(lines, rule("├", "┤", middleTitle, "", m.width))
+	lines = append(lines, theme.Rule("├", "┤", middleTitle, "", m.width))
 	for _, line := range middle {
-		lines = append(lines, row(line, inner))
+		lines = append(lines, theme.Row(line, inner))
 	}
-	lines = append(lines, rule("├", "┤", "LOG", "", m.width))
+	lines = append(lines, theme.Rule("├", "┤", "LOG", "", m.width))
 	logLines := m.logLines(logHeight)
 	for index := range logHeight {
 		line := ""
 		if index < len(logLines) {
 			line = logLines[index]
 		}
-		lines = append(lines, row(line, inner))
+		lines = append(lines, theme.Row(line, inner))
 	}
-	lines = append(lines, borderStyle.Render("└"+strings.Repeat("─", m.width-2)+"┘"))
+	lines = append(lines, theme.Border.Render("└"+strings.Repeat("─", m.width-2)+"┘"))
 	return strings.Join(lines, "\n")
 }

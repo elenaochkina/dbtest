@@ -1,27 +1,26 @@
-package console
+package form
 
 import (
 	"log/slog"
 	"slices"
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
-
+	"github.com/elenaochkina/dbtest/internal/console/theme"
 	"github.com/elenaochkina/dbtest/internal/service"
 	"github.com/elenaochkina/dbtest/provider"
 )
 
-// workflowForm is an open form. next returns the workflow to start after the
-// last step, and back returns nil when it closes the form.
-type workflowForm interface {
-	title() string
-	lines() []string
-	move(offset int) workflowForm
-	typeText(text string) workflowForm
-	takesLetters() bool
-	erase() workflowForm
-	next() (workflowForm, *service.Workflow)
-	back() workflowForm
+// Form is an open form. Next returns the workflow to start after the last
+// step, and Back returns nil when it closes the form.
+type Form interface {
+	Title() string
+	Lines() []string
+	Move(offset int) Form
+	TypeText(text string) Form
+	TakesLetters() bool
+	Erase() Form
+	Next() (Form, *service.Workflow)
+	Back() Form
 }
 
 // inputKind is what a step takes: a choice from a list, or typed text.
@@ -62,7 +61,7 @@ type form[C any] struct {
 	name       string
 	all        []step[C]
 	start      func(C) service.Workflow
-	parent     workflowForm
+	parent     Form
 	cfg        C
 	customSize bool
 	step       string
@@ -73,7 +72,7 @@ type form[C any] struct {
 
 // openForm returns the form for the workflow name on its first step, filled
 // with cfg.
-func openForm[C any](name string, cfg C, steps []step[C], start func(C) service.Workflow, parent workflowForm) form[C] {
+func openForm[C any](name string, cfg C, steps []step[C], start func(C) service.Workflow, parent Form) form[C] {
 	f := form[C]{name: name, all: steps, start: start, parent: parent, cfg: cfg}
 	return f.show(f.steps()[0].name)
 }
@@ -120,20 +119,20 @@ func (f form[C]) show(name string) form[C] {
 	return f
 }
 
-func (f form[C]) title() string {
+func (f form[C]) Title() string {
 	return "START WORKFLOW › " + strings.ToUpper(f.name) + " › " + f.step
 }
 
-// move moves the cursor by offset within the options.
-func (f form[C]) move(offset int) workflowForm {
+// Move moves the cursor by offset within the options.
+func (f form[C]) Move(offset int) Form {
 	if options := f.options(); options != nil {
 		f.cursor = min(max(0, f.cursor+offset), len(options)-1)
 	}
 	return f
 }
 
-// typeText adds a character that the current step's kind allows to the input.
-func (f form[C]) typeText(text string) workflowForm {
+// TypeText adds a character that the current step's kind allows to the input.
+func (f form[C]) TypeText(text string) Form {
 	allowed := map[inputKind]string{
 		integer:     "0123456789",
 		decimal:     "0123456789.",
@@ -146,23 +145,23 @@ func (f form[C]) typeText(text string) workflowForm {
 	return f
 }
 
-// takesLetters reports whether the current step's input takes letters.
-func (f form[C]) takesLetters() bool {
+// TakesLetters reports whether the current step's input takes letters.
+func (f form[C]) TakesLetters() bool {
 	return f.current().kind == duration
 }
 
-// erase removes the last character of the input.
-func (f form[C]) erase() workflowForm {
+// Erase removes the last character of the input.
+func (f form[C]) Erase() Form {
 	if f.input != "" {
 		f.input = f.input[:len(f.input)-1]
 	}
 	return f
 }
 
-// next stores the current choice, or the current value if nothing was typed,
+// Next stores the current choice, or the current value if nothing was typed,
 // and moves to the next step. After the last step it returns the workflow to
 // start. Invalid input keeps the step and shows an error.
-func (f form[C]) next() (workflowForm, *service.Workflow) {
+func (f form[C]) Next() (Form, *service.Workflow) {
 	s := f.current()
 	text := f.input
 	if options := f.options(); options != nil {
@@ -184,38 +183,38 @@ func (f form[C]) next() (workflowForm, *service.Workflow) {
 	return f.show(steps[index+1].name), nil
 }
 
-// back shows the previous step, or returns the parent on the first step.
-func (f form[C]) back() workflowForm {
+// Back shows the previous step, or returns the parent on the first step.
+func (f form[C]) Back() Form {
 	if index := f.index(); index > 0 {
 		return f.show(f.steps()[index-1].name)
 	}
 	return f.parent
 }
 
-// lines draws the step's options with the cursor, the input with its error, or
+// Lines draws the step's options with the cursor, the input with its error, or
 // the summary, and the keys.
-func (f form[C]) lines() []string {
+func (f form[C]) Lines() []string {
 	var lines []string
 	for index, option := range f.options() {
 		lines = append(lines, optionLine(option, index == f.cursor))
 	}
 	s := f.current()
 	if s.kind != choice {
-		lines = append(lines, cursorStyle.Render("> "+f.input+"_")+helpStyle.Render("  default "+s.get(f)))
+		lines = append(lines, theme.Cursor.Render("> "+f.input+"_")+theme.Help.Render("  default "+s.get(f)))
 		if f.err != nil {
-			lines = append(lines, levelStyle(slog.LevelError).Render(f.err.Error()))
+			lines = append(lines, theme.Level(slog.LevelError).Render(f.err.Error()))
 		}
 	}
 	if s.hint != "" {
-		lines = append(lines, helpStyle.Render(s.hint))
+		lines = append(lines, theme.Help.Render(s.hint))
 	}
 	if f.step == "confirm" {
-		return append(append(lines, f.summary()...), keyHelp("start", "enter", "back", "esc", "menu", "m", "exit", "q"))
+		return append(append(lines, f.summary()...), theme.KeyHelp("start", "enter", "back", "esc", "menu", "m", "exit", "q"))
 	}
-	if f.takesLetters() {
-		return append(lines, keyHelp("next", "enter", "back", "esc", "exit", "q"))
+	if f.TakesLetters() {
+		return append(lines, theme.KeyHelp("next", "enter", "back", "esc", "exit", "q"))
 	}
-	return append(lines, keyHelp("next", "enter", "back", "esc", "menu", "m", "exit", "q"))
+	return append(lines, theme.KeyHelp("next", "enter", "back", "esc", "menu", "m", "exit", "q"))
 }
 
 // summary returns one line per labelled step that applies, and a cost warning
@@ -230,10 +229,10 @@ func (f form[C]) summary() []string {
 		if show == nil {
 			show = s.get
 		}
-		lines = append(lines, padRight(s.label, 19)+show(f))
+		lines = append(lines, theme.PadRight(s.label, 19)+show(f))
 	}
 	if cloud := f.start(f.cfg).Cloud; cloud != provider.Local {
-		lines = append(lines, levelStyle(slog.LevelWarn).Render("creates "+string(cloud)+" resources that cost money"))
+		lines = append(lines, theme.Level(slog.LevelWarn).Render("creates "+string(cloud)+" resources that cost money"))
 	}
 	return lines
 }
@@ -241,17 +240,7 @@ func (f form[C]) summary() []string {
 // optionLine draws one option, marked when the cursor is on it.
 func optionLine(option string, selected bool) string {
 	if selected {
-		return cursorStyle.Render("> " + option)
+		return theme.Cursor.Render("> " + option)
 	}
 	return "  " + option
-}
-
-// startWorkflow starts workflow and logs an error if it cannot start.
-func startWorkflow(start func(service.Workflow) (string, error), workflow service.Workflow) tea.Cmd {
-	return func() tea.Msg {
-		if _, err := start(workflow); err != nil {
-			slog.Error("start "+workflow.Name+" failed", "error", err)
-		}
-		return nil
-	}
 }

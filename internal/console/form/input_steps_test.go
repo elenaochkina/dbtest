@@ -1,4 +1,4 @@
-package console
+package form
 
 import (
 	"slices"
@@ -71,20 +71,17 @@ func TestClientListStepRejects(t *testing.T) {
 	}
 }
 
-// On the duration step "m" types; on the client list step it opens the menu.
+// On the duration step "m" types; the client list step takes no letters.
 func TestTypedKeysFollowStepKind(t *testing.T) {
-	current := newTestModel()
-	current.form = openInputForm()
-	current = send(current, keyPress("5"), keyPress("s"), keyPress("enter"))
-	if f := current.form.(form[inputConfig]); f.step != "duration" || f.err == nil {
+	current, _ := press(openInputForm(), "5", "s", "enter")
+	if f := current.(form[inputConfig]); f.step != "duration" || f.err == nil {
 		t.Fatalf("step = %q, err = %v, want duration with an error", f.step, f.err)
 	}
-	current = send(current, keyPress("backspace"), keyPress("backspace"),
-		keyPress("1"), keyPress("x"), keyPress("h"), keyPress("3"), keyPress("0"), keyPress("m"), keyPress("enter"))
-	if f := current.form.(form[inputConfig]); f.step != "clients" || f.cfg.Duration != 90*time.Minute {
+	current, _ = press(current, "backspace", "backspace", "1", "x", "h", "3", "0", "m", "enter")
+	if f := current.(form[inputConfig]); f.step != "clients" || f.cfg.Duration != 90*time.Minute {
 		t.Fatalf("step = %q, duration = %v, want clients and 1h30m", f.step, f.cfg.Duration)
 	}
-	if current = send(current, keyPress("m")); current.form != nil {
-		t.Fatal("m on the client list step did not open the menu")
+	if current.TakesLetters() {
+		t.Fatal("the client list step takes letters")
 	}
 }

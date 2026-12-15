@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/elenaochkina/dbtest/internal/console/form"
 	"github.com/elenaochkina/dbtest/internal/logbus"
 	"github.com/elenaochkina/dbtest/internal/service"
 	"github.com/elenaochkina/dbtest/provider"
@@ -19,7 +20,7 @@ type model struct {
 	retry         func()
 	startWorkflow func(service.Workflow) (string, error)
 	cursor        int
-	form          workflowForm
+	form          form.Form
 	log           []logbus.Line
 	collectLogs   func() []logbus.Line
 	clouds        []cloudStatus

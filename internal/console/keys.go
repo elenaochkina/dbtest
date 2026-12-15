@@ -1,8 +1,12 @@
 package console
 
 import (
+	"log/slog"
+
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/elenaochkina/dbtest/internal/console/form"
+	"github.com/elenaochkina/dbtest/internal/service"
 	"github.com/elenaochkina/dbtest/provider"
 )
 
@@ -24,7 +28,7 @@ func (m model) handleKey(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		switch action(m.cursor) {
 		case actionStartWorkflow:
-			m.form = workflowChoice{}
+			m.form = form.Choose()
 		case actionExit:
 			return m, tea.Quit
 		}
@@ -45,30 +49,40 @@ func (m model) handleKey(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m model) handleFormKey(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch message.String() {
 	case "up":
-		m.form = m.form.move(-1)
+		m.form = m.form.Move(-1)
 	case "down":
-		m.form = m.form.move(1)
+		m.form = m.form.Move(1)
 	case "enter":
-		form, workflow := m.form.next()
+		next, workflow := m.form.Next()
 		if workflow != nil {
 			m.form = nil
 			return m, startWorkflow(m.startWorkflow, *workflow)
 		}
-		m.form = form
+		m.form = next
 	case "esc":
-		m.form = m.form.back()
+		m.form = m.form.Back()
 	case "m":
-		if m.form.takesLetters() {
-			m.form = m.form.typeText("m")
+		if m.form.TakesLetters() {
+			m.form = m.form.TypeText("m")
 		} else {
 			m.form = nil
 		}
 	case "backspace":
-		m.form = m.form.erase()
+		m.form = m.form.Erase()
 	case "q", "ctrl+c":
 		return m, tea.Quit
 	default:
-		m.form = m.form.typeText(message.Text)
+		m.form = m.form.TypeText(message.Text)
 	}
 	return m, nil
+}
+
+// startWorkflow starts workflow and logs an error if it cannot start.
+func startWorkflow(start func(service.Workflow) (string, error), workflow service.Workflow) tea.Cmd {
+	return func() tea.Msg {
+		if _, err := start(workflow); err != nil {
+			slog.Error("start "+workflow.Name+" failed", "error", err)
+		}
+		return nil
+	}
 }

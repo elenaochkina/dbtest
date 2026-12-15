@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/elenaochkina/dbtest/internal/console/theme"
 	"github.com/elenaochkina/dbtest/internal/service"
 	"github.com/elenaochkina/dbtest/provider"
 	"github.com/elenaochkina/dbtest/provider/cloud"
@@ -58,7 +59,7 @@ func (m model) cloudLines() []string {
 		if state == "" {
 			state = "checking"
 		}
-		lines = append(lines, padRight(string(c.name), 12)+" "+cloudStyle(c.status.State).Render("● "+padRight(state, 13))+" "+c.status.Detail)
+		lines = append(lines, theme.PadRight(string(c.name), 12)+" "+cloudStyle(c.status.State).Render("● "+theme.PadRight(state, 13))+" "+c.status.Detail)
 	}
 	return lines
 }
@@ -66,9 +67,9 @@ func (m model) cloudLines() []string {
 func cloudStyle(state provider.State) lipgloss.Style {
 	switch state {
 	case provider.StateReady:
-		return stateStyles[service.StateUp]
+		return theme.States[service.StateUp]
 	case provider.StateMisconfigured:
-		return stateStyles[service.StateError]
+		return theme.States[service.StateError]
 	}
-	return stateStyles[service.StateStarting]
+	return theme.States[service.StateStarting]
 }

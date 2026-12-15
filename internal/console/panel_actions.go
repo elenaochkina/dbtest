@@ -3,6 +3,8 @@ package console
 import (
 	"fmt"
 	"strings"
+
+	"github.com/elenaochkina/dbtest/internal/console/theme"
 )
 
 // action is an entry in the ACTIONS menu; its value is its position.
@@ -33,9 +35,9 @@ func (m model) actionLines(width int) []string {
 		if number == m.cursor {
 			marker = "> "
 		}
-		cell := padRight(fmt.Sprintf("%s%d %s", marker, number+1, label), cellWidth)
+		cell := theme.PadRight(fmt.Sprintf("%s%d %s", marker, number+1, label), cellWidth)
 		if number == m.cursor {
-			cell = cursorStyle.Render(cell)
+			cell = theme.Cursor.Render(cell)
 		}
 		line.WriteString(cell)
 		if (number+1)%columns == 0 || number == len(actions)-1 {

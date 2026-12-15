@@ -1,4 +1,4 @@
-package console
+package form
 
 import (
 	"time"
@@ -23,7 +23,7 @@ func defaultRecovery() workflows.RecoveryWorkflowConfig {
 }
 
 // openRecoveryForm returns the recovery form on its first step, filled with the recovery defaults.
-func openRecoveryForm(parent workflowForm) workflowForm {
+func openRecoveryForm(parent Form) Form {
 	type config = workflows.RecoveryWorkflowConfig
 	of := func(cfg *config) database { return database{&cfg.Cloud, &cfg.Provider, &cfg.Request} }
 	steps := append(databaseSteps(of), step[config]{
