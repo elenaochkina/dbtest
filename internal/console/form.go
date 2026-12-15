@@ -18,18 +18,21 @@ type workflowForm interface {
 	lines() []string
 	move(offset int) workflowForm
 	typeText(text string) workflowForm
+	takesLetters() bool
 	erase() workflowForm
 	next() (workflowForm, *service.Workflow)
 	back() workflowForm
 }
 
-// inputKind is what a step takes: a choice from a list, or a typed number.
+// inputKind is what a step takes: a choice from a list, or typed text.
 type inputKind int
 
 const (
 	choice inputKind = iota
-	wholeNumber
+	integer
 	decimal
+	duration
+	integerList
 )
 
 // step is one question of a form over the workflow config C.
@@ -129,13 +132,23 @@ func (f form[C]) move(offset int) workflowForm {
 	return f
 }
 
-// typeText adds a digit, or a dot on a decimal step, to the input.
+// typeText adds a character that the current step's kind allows to the input.
 func (f form[C]) typeText(text string) workflowForm {
-	allowed := map[inputKind]string{wholeNumber: "0123456789", decimal: "0123456789."}[f.current().kind]
+	allowed := map[inputKind]string{
+		integer:     "0123456789",
+		decimal:     "0123456789.",
+		duration:    "0123456789.hms",
+		integerList: "0123456789,",
+	}[f.current().kind]
 	if allowed != "" && len(text) == 1 && strings.Contains(allowed, text) {
 		f.input += text
 	}
 	return f
+}
+
+// takesLetters reports whether the current step's input takes letters.
+func (f form[C]) takesLetters() bool {
+	return f.current().kind == duration
 }
 
 // erase removes the last character of the input.
@@ -198,6 +211,9 @@ func (f form[C]) lines() []string {
 	}
 	if f.step == "confirm" {
 		return append(append(lines, f.summary()...), keyHelp("start", "enter", "back", "esc", "menu", "m", "exit", "q"))
+	}
+	if f.takesLetters() {
+		return append(lines, keyHelp("next", "enter", "back", "esc", "exit", "q"))
 	}
 	return append(lines, keyHelp("next", "enter", "back", "esc", "menu", "m", "exit", "q"))
 }

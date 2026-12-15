@@ -37,6 +37,10 @@ func (w workflowChoice) typeText(string) workflowForm {
 	return w
 }
 
+func (w workflowChoice) takesLetters() bool {
+	return false
+}
+
 func (w workflowChoice) erase() workflowForm {
 	return w
 }

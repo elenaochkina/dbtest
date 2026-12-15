@@ -41,9 +41,9 @@ func openRecoveryForm(parent workflowForm) workflowForm {
 			f.cfg.Disruption = provider.Disruption(text)
 			return nil
 		},
-	}, wholeNumberStep("repetitions", "repetitions", 1, func(cfg *config) *int { return &cfg.Repetitions }))
+	}, integerStep("repetitions", "repetitions", 1, func(cfg *config) *int { return &cfg.Repetitions }))
 	steps = append(steps, sizeSteps(of)...)
-	scale := wholeNumberStep("scale", "scale", 1, func(cfg *config) *int { return &cfg.Scale })
+	scale := integerStep("scale", "scale", 1, func(cfg *config) *int { return &cfg.Scale })
 	scale.custom = true
 	return openForm("recovery", defaultRecovery(), append(steps, scale), func(cfg config) service.Workflow {
 		return service.Workflow{Name: "recovery", Cloud: cfg.Cloud, Provider: cfg.Provider,

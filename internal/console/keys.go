@@ -58,7 +58,11 @@ func (m model) handleFormKey(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.form = m.form.back()
 	case "m":
-		m.form = nil
+		if m.form.takesLetters() {
+			m.form = m.form.typeText("m")
+		} else {
+			m.form = nil
+		}
 	case "backspace":
 		m.form = m.form.erase()
 	case "q", "ctrl+c":

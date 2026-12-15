@@ -2,7 +2,6 @@ package console
 
 import (
 	"errors"
-	"fmt"
 	"math"
 	"strconv"
 
@@ -113,7 +112,7 @@ func sizeSteps[C any](of func(*C) database) []step[C] {
 		},
 	}
 	memory.show = func(f form[C]) string { return memory.get(f) + " GiB" }
-	disk := wholeNumberStep("disk GiB", "disk", 0, func(cfg *C) *int { return &of(cfg).request.DiskGiB })
+	disk := integerStep("disk GiB", "disk", 0, func(cfg *C) *int { return &of(cfg).request.DiskGiB })
 	disk.custom = true
 	disk.hint = "0 uses the provider's default"
 	disk.show = func(f form[C]) string {
@@ -150,23 +149,4 @@ func sizeSteps[C any](of func(*C) database) []step[C] {
 			return nil
 		},
 	}, memory, disk}
-}
-
-// wholeNumberStep returns a step that stores a whole number of at least
-// minimum in the field that field points at.
-func wholeNumberStep[C any](name, label string, minimum int, field func(*C) *int) step[C] {
-	return step[C]{
-		name:  name,
-		label: label,
-		kind:  wholeNumber,
-		get:   func(f form[C]) string { return strconv.Itoa(*field(&f.cfg)) },
-		set: func(f *form[C], text string) error {
-			number, err := strconv.Atoi(text)
-			if err != nil || number < minimum {
-				return fmt.Errorf("enter a whole number, %d or more", minimum)
-			}
-			*field(&f.cfg) = number
-			return nil
-		},
-	}
 }
