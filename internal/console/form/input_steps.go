@@ -59,6 +59,25 @@ func formatDuration(d time.Duration) string {
 	return text
 }
 
+// decimalStep returns a step that stores a number of at least minimum, typed
+// as 0.95, in the field that field points at.
+func decimalStep[C any](name, label string, minimum float64, field func(*C) *float64) step[C] {
+	return step[C]{
+		name:  name,
+		label: label,
+		kind:  decimal,
+		get:   func(f form[C]) string { return strconv.FormatFloat(*field(&f.cfg), 'f', -1, 64) },
+		set: func(f *form[C], text string) error {
+			number, err := strconv.ParseFloat(text, 64)
+			if err != nil || number < minimum {
+				return fmt.Errorf("enter a number, %s or more", strconv.FormatFloat(minimum, 'f', -1, 64))
+			}
+			*field(&f.cfg) = number
+			return nil
+		},
+	}
+}
+
 // clientListStep returns a step that stores client counts of 1 or more,
 // typed as 8,32,128, in the field that field points at.
 func clientListStep[C any](name, label string, field func(*C) *[]int) step[C] {
