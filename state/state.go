@@ -99,8 +99,18 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		return fmt.Errorf("migrate tpcc_results table: %w", err)
 	}
 
+	// Rename the peak search tables of installations created before the rename.
+	for _, stmt := range []string{
+		`ALTER TABLE IF EXISTS searches RENAME TO peak_throughput_results`,
+		`ALTER TABLE IF EXISTS search_trials RENAME TO peak_throughput_trials`,
+	} {
+		if _, err = pool.Exec(ctx, stmt); err != nil {
+			return fmt.Errorf("rename peak search tables: %w", err)
+		}
+	}
+
 	_, err = pool.Exec(ctx, `
-		CREATE TABLE IF NOT EXISTS searches (
+		CREATE TABLE IF NOT EXISTS peak_throughput_results (
 			id                 UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
 			run_id             UUID        NOT NULL UNIQUE REFERENCES runs(id) ON DELETE CASCADE,
 			tool               TEXT        NOT NULL,
@@ -124,11 +134,11 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		)
 	`)
 	if err != nil {
-		return fmt.Errorf("migrate searches table: %w", err)
+		return fmt.Errorf("migrate peak_throughput_results table: %w", err)
 	}
 
 	_, err = pool.Exec(ctx, `
-		CREATE TABLE IF NOT EXISTS search_trials (
+		CREATE TABLE IF NOT EXISTS peak_throughput_trials (
 			id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
 			run_id     UUID        NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
 			trial      INT         NOT NULL,
@@ -141,7 +151,7 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		)
 	`)
 	if err != nil {
-		return fmt.Errorf("migrate search_trials table: %w", err)
+		return fmt.Errorf("migrate peak_throughput_trials table: %w", err)
 	}
 
 	_, err = pool.Exec(ctx, `

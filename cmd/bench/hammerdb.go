@@ -5,20 +5,20 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/elenaochkina/dbtest/hammerdb"
+	"github.com/elenaochkina/dbtest/benchmark/hammerdb"
 )
 
 // newHammerDB returns the TPROC-C tool for a schema of warehouses at dsn.
-// prepare snapshots the schema and maintain restores it.
-func newHammerDB(dsn string, warehouses int) tool {
+// prepare snapshots the schema and reset restores it.
+func newHammerDB(dsn string, warehouses int) benchmarkTool {
 	var base hammerdb.Baseline
-	return tool{
-		workload:   "tpcc",
-		throughput: "nopm",
-		minClients: 8,
-		maxClients: 128,
-		rampUp:     time.Minute,
-		duration:   3 * time.Minute,
+	return benchmarkTool{
+		workload:         "tpcc",
+		throughputMetric: "nopm",
+		minClients:       8,
+		maxClients:       128,
+		rampUp:           time.Minute,
+		duration:         3 * time.Minute,
 		prepare: func(ctx context.Context) error {
 			var err error
 			if base, err = hammerdb.Snapshot(ctx, dsn); err != nil {
@@ -26,8 +26,8 @@ func newHammerDB(dsn string, warehouses int) tool {
 			}
 			return nil
 		},
-		maintain: func(ctx context.Context) (bool, error) {
-			return hammerdb.Maintain(ctx, dsn, base)
+		reset: func(ctx context.Context) (bool, error) {
+			return hammerdb.Reset(ctx, dsn, base)
 		},
 		run: func(ctx context.Context, clients int, rampUp, duration time.Duration) (map[string]float64, error) {
 			out, err := hammerdb.Run(ctx, dsn, hammerdb.Config{Warehouses: warehouses, Clients: clients, RampUp: rampUp, Duration: duration})

@@ -32,8 +32,8 @@ func TestWorkloadsOnPostgres(t *testing.T) {
 		if err := Initialize(ctx, dsn, workload); err != nil {
 			t.Fatalf("%s: %v", test.name, err)
 		}
-		if _, err := Maintain(ctx, dsn, workload); err != nil {
-			t.Fatalf("%s: maintain: %v", test.name, err)
+		if _, err := Reset(ctx, dsn, workload); err != nil {
+			t.Fatalf("%s: reset: %v", test.name, err)
 		}
 		result, err := Run(ctx, dsn, Config{Workload: workload, Clients: 4, Duration: 10 * time.Second}, nil)
 		if err != nil {

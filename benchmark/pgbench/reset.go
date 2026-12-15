@@ -10,11 +10,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Maintain restores the workload's starting data, then runs VACUUM ANALYZE on
+// Reset restores the workload's starting data, then runs VACUUM ANALYZE on
 // the database and CHECKPOINT. For tpcb-like it empties pgbench_history; for a
 // folder it runs reset.sql. It reports whether the checkpoint ran: a role
 // without the right to checkpoint skips it.
-func Maintain(ctx context.Context, dsn string, workload Workload) (bool, error) {
+func Reset(ctx context.Context, dsn string, workload Workload) (bool, error) {
 	if workload.files != nil {
 		dir, err := workload.writeFiles()
 		if err != nil {
