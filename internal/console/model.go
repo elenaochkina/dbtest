@@ -5,11 +5,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/elenaochkina/dbtest/internal/console/form"
 	"github.com/elenaochkina/dbtest/internal/logbus"
 	"github.com/elenaochkina/dbtest/internal/service"
 	"github.com/elenaochkina/dbtest/provider"
 	"github.com/elenaochkina/dbtest/provider/cloud"
-	"github.com/elenaochkina/dbtest/temporal/workflows"
 )
 
 type model struct {
@@ -18,9 +18,9 @@ type model struct {
 	services      []serviceStatus
 	events        <-chan service.Event
 	retry         func()
-	startRecovery func(workflows.RecoveryWorkflowConfig) (string, error)
+	startWorkflow func(service.Workflow) (string, error)
 	cursor        int
-	form          recoveryForm
+	form          form.Form
 	log           []logbus.Line
 	collectLogs   func() []logbus.Line
 	clouds        []cloudStatus
@@ -43,7 +43,7 @@ func New(serviceLauncher *service.Launcher, logs *logbus.Bus) tea.Model {
 		},
 		events:        serviceLauncher.Events(),
 		retry:         serviceLauncher.RetryFailed,
-		startRecovery: serviceLauncher.StartRecovery,
+		startWorkflow: serviceLauncher.StartWorkflow,
 		collectLogs:   logs.Collect,
 		clouds:        clouds,
 		checkCloud:    checkCloud,

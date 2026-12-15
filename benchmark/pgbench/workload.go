@@ -151,8 +151,18 @@ func loadFolder(root fs.FS, name string) (Workload, error) {
 	}, nil
 }
 
-// unknownWorkload returns an error that lists the workloads under root.
-func unknownWorkload(root fs.FS, name string) error {
+// WorkloadNames returns tpcb-like and the embedded workload folders, sorted.
+func WorkloadNames() []string {
+	root, err := fs.Sub(embedded, "workloads")
+	if err != nil {
+		return []string{"tpcb-like"}
+	}
+	return workloadNames(root)
+}
+
+// workloadNames returns tpcb-like and the folders under root that hold a
+// workload.json, sorted.
+func workloadNames(root fs.FS) []string {
 	names := []string{"tpcb-like"}
 	_ = fs.WalkDir(root, ".", func(file string, entry fs.DirEntry, err error) error {
 		if err == nil && path.Base(file) == "workload.json" {
@@ -161,7 +171,12 @@ func unknownWorkload(root fs.FS, name string) error {
 		return nil
 	})
 	slices.Sort(names)
-	return fmt.Errorf("workload %q not found; available: %v", name, names)
+	return names
+}
+
+// unknownWorkload returns an error that lists the workloads under root.
+func unknownWorkload(root fs.FS, name string) error {
+	return fmt.Errorf("workload %q not found; available: %v", name, workloadNames(root))
 }
 
 // hashFiles returns the SHA-256 of every file's path and contents, in path order.

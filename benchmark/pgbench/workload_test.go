@@ -111,3 +111,12 @@ func TestWorkloadHashFollowsFiles(t *testing.T) {
 		t.Fatalf("hashes %s, %s, %s: want the first two equal and the third different", first.Hash, again.Hash, changed.Hash)
 	}
 }
+
+func TestWorkloadNames(t *testing.T) {
+	if names := workloadNames(folder("")); !slices.Equal(names, []string{"shop", "tpcb-like"}) {
+		t.Fatalf("names = %v, want [shop tpcb-like]", names)
+	}
+	if names := WorkloadNames(); !slices.Contains(names, "tpcb-like") || !slices.Contains(names, "tpcb_wide") {
+		t.Fatalf("names = %v, want tpcb-like and tpcb_wide", names)
+	}
+}

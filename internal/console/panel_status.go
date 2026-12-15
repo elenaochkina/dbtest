@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/elenaochkina/dbtest/internal/console/theme"
 	"github.com/elenaochkina/dbtest/internal/service"
 )
 
@@ -37,14 +38,14 @@ func (m *model) setServiceState(event service.Event) {
 func (m model) statusLines() []string {
 	lines := make([]string, 0, len(m.services))
 	for _, status := range m.services {
-		state := stateStyles[status.state].Render("● " + padRight(string(status.state), 13))
+		state := theme.States[status.state].Render("● " + theme.PadRight(string(status.state), 13))
 		for _, line := range strings.Split(status.detail, "\n") {
 			name := status.name
 			if label, address, found := strings.Cut(line, "\t"); found {
 				name += " " + label
 				line = address
 			}
-			lines = append(lines, fmt.Sprintf("%s %s %s", padRight(name, 12), state, line))
+			lines = append(lines, fmt.Sprintf("%s %s %s", theme.PadRight(name, 12), state, line))
 		}
 	}
 	return append(lines, m.cloudLines()...)

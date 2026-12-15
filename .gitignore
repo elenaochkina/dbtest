@@ -30,5 +30,4 @@ config.mk
 /docs/
 
 # Client workloads
-/pgbench/workloads/local/
 /benchmark/pgbench/workloads/local/

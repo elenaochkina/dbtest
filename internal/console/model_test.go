@@ -3,7 +3,6 @@ package console
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,10 +10,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/elenaochkina/dbtest/internal/console/form"
 	"github.com/elenaochkina/dbtest/internal/logbus"
 	"github.com/elenaochkina/dbtest/internal/service"
 	"github.com/elenaochkina/dbtest/provider"
-	"github.com/elenaochkina/dbtest/temporal/workflows"
 )
 
 // newTestModel returns a model with all services starting, no event or log
@@ -82,14 +81,21 @@ func TestCursorStopsAtBottom(t *testing.T) {
 }
 
 func TestDigitSelectsAction(t *testing.T) {
-	current := send(newTestModel(), keyPress("3"))
-	if current.cursor != 2 {
-		t.Fatalf("cursor = %d, want 2", current.cursor)
+	current := send(newTestModel(), keyPress("2"))
+	if current.cursor != 1 {
+		t.Fatalf("cursor = %d, want 1", current.cursor)
+	}
+}
+
+func TestDigitPastLastActionIsIgnored(t *testing.T) {
+	current := send(newTestModel(), keyPress("2"), keyPress(fmt.Sprint(len(actions)+1)))
+	if current.cursor != 1 {
+		t.Fatalf("cursor = %d, want 1", current.cursor)
 	}
 }
 
 func TestQuitKeys(t *testing.T) {
-	for _, keys := range [][]string{{"q"}, {"4", "enter"}} {
+	for _, keys := range [][]string{{"q"}, {"2", "enter"}} {
 		current := newTestModel()
 		var command tea.Cmd
 		for _, key := range keys {
@@ -106,203 +112,83 @@ func TestQuitKeys(t *testing.T) {
 	}
 }
 
-func TestEnterOnOtherActionDoesNotQuit(t *testing.T) {
-	_, command := send(newTestModel(), keyPress("1")).Update(keyPress("enter"))
+func TestStartWorkflowListsWorkflows(t *testing.T) {
+	next, command := send(newTestModel(), keyPress("1")).Update(keyPress("enter"))
+	current := next.(model)
 	if command != nil {
-		t.Fatal("enter on start pgbench returned a command")
+		t.Fatal("enter on start workflow returned a command")
+	}
+	if current.form == nil || current.form.Title() != "START WORKFLOW" {
+		t.Fatalf("form = %v, want the workflow list", current.form)
+	}
+	if lines := current.form.Lines(); !strings.Contains(lines[0], "recovery") {
+		t.Fatalf("workflow list = %q, want recovery first", lines)
 	}
 }
 
-// startRecoveryWithKeys opens the recovery form, presses keys, and returns
-// the configs started and the resulting model.
-func startRecoveryWithKeys(t *testing.T, keys ...string) ([]workflows.RecoveryWorkflowConfig, model) {
-	t.Helper()
-	var started []workflows.RecoveryWorkflowConfig
-	current := send(newTestModel(), keyPress("2"), keyPress("enter"))
-	current.startRecovery = func(cfg workflows.RecoveryWorkflowConfig) (string, error) {
-		started = append(started, cfg)
+func TestWorkflowListEscapeCloses(t *testing.T) {
+	current := send(newTestModel(), keyPress("1"), keyPress("enter"), keyPress("esc"))
+	if current.form != nil {
+		t.Fatalf("form still open on %q", current.form.Title())
+	}
+}
+
+func TestMenuKeyClosesForm(t *testing.T) {
+	current := send(newTestModel(), keyPress("1"), keyPress("enter"), keyPress("enter"), keyPress("m"))
+	if current.form != nil {
+		t.Fatalf("form still open on %q", current.form.Title())
+	}
+}
+
+// letterForm is an open form whose step takes letters; it keeps what was typed.
+type letterForm struct {
+	form.Form
+	typed string
+}
+
+func (l letterForm) TakesLetters() bool { return true }
+
+func (l letterForm) TypeText(text string) form.Form {
+	l.typed += text
+	return l
+}
+
+func TestMenuKeyTypesWhenStepTakesLetters(t *testing.T) {
+	current := newTestModel()
+	current.form = letterForm{}
+	current = send(current, keyPress("m"))
+	if typed, ok := current.form.(letterForm); !ok || typed.typed != "m" {
+		t.Fatalf("form = %#v, want m typed", current.form)
+	}
+}
+
+func TestFormStartsWorkflowTwice(t *testing.T) {
+	// Six steps start the first; the menu, the workflow list and six steps start the second.
+	var started []service.Workflow
+	current := send(newTestModel(), keyPress("1"), keyPress("enter"), keyPress("enter"))
+	current.startWorkflow = func(workflow service.Workflow) (string, error) {
+		started = append(started, workflow)
 		return "recovery-test", nil
 	}
-	for _, key := range keys {
-		next, command := current.Update(keyPress(key))
+	for range 14 {
+		next, command := current.Update(keyPress("enter"))
 		current = next.(model)
 		if command != nil {
 			command()
 		}
 	}
-	return started, current
-}
-
-func TestRecoveryFormDockerSkipsHighAvailability(t *testing.T) {
-	_, current := startRecoveryWithKeys(t, "enter", "enter")
-	if current.form.step != "disruption" {
-		t.Fatalf("step = %q, want disruption", current.form.step)
-	}
-	started, _ := startRecoveryWithKeys(t, "enter", "enter", "enter", "enter", "enter", "enter")
-	if len(started) != 1 || started[0] != defaultRecovery() {
-		t.Fatalf("started %+v, want one docker crash recovery", started)
-	}
-}
-
-func TestRecoveryFormServicesFollowCloud(t *testing.T) {
-	for _, test := range []struct {
-		keys    []string
-		options []string
-	}{
-		{[]string{"enter"}, []string{"docker"}},
-		{[]string{"up", "enter"}, []string{"alloydb", "cloudsql"}},
-		{[]string{"up", "up", "enter"}, []string{"aurora", "neon", "rds"}},
-	} {
-		_, current := startRecoveryWithKeys(t, test.keys...)
-		if options := current.form.options(); current.form.step != "database service" || !slices.Equal(options, test.options) {
-			t.Errorf("%v: step %q options %v, want database service %v", test.keys, current.form.step, options, test.options)
-		}
-	}
-}
-
-func TestRecoveryFormDisruptionsAndDefaults(t *testing.T) {
-	for _, test := range []struct {
-		keys    []string
-		options []string
-		want    string
-	}{
-		{[]string{"up", "up", "enter", "down", "down", "enter", "enter"}, []string{"restart"}, "restart"},
-		{[]string{"up", "up", "enter", "down", "down", "enter", "down", "enter"}, []string{"restart", "failover"}, "restart"},
-		{[]string{"up", "up", "enter", "enter", "enter"}, []string{"restart", "crash"}, "crash"},
-		{[]string{"up", "up", "enter", "enter", "down", "enter"}, []string{"restart", "crash", "failover"}, "crash"},
-	} {
-		_, current := startRecoveryWithKeys(t, test.keys...)
-		options := current.form.options()
-		if !slices.Equal(options, test.options) || options[current.form.cursor] != test.want {
-			t.Errorf("%v: options %v at %d, want %v at %s", test.keys, options, current.form.cursor, test.options, test.want)
-		}
-	}
-}
-
-func TestRecoveryFormStartsAuroraFailover(t *testing.T) {
-	started, current := startRecoveryWithKeys(t, "up", "up", "enter", "enter", "down", "enter", "down", "enter", "enter", "enter", "enter")
-	if len(started) != 1 {
-		t.Fatalf("started %d recoveries, want 1", len(started))
-	}
-	cfg := started[0]
-	if cfg.Cloud != provider.AWS || cfg.Provider != provider.Aurora || !cfg.Request.HighAvailability || cfg.Disruption != provider.Failover {
-		t.Fatalf("started %+v, want aurora HA failover", cfg)
-	}
-	if current.form.step != "" {
-		t.Fatalf("form still open on %q", current.form.step)
-	}
-}
-
-func TestRecoveryFormEscapeGoesBackThenCloses(t *testing.T) {
-	_, current := startRecoveryWithKeys(t, "up", "up", "enter", "down", "down", "enter", "enter", "esc")
-	if current.form.step != "high availability" {
-		t.Fatalf("step = %q, want high availability", current.form.step)
-	}
-	current = send(current, keyPress("esc"), keyPress("esc"), keyPress("esc"))
-	if current.form.step != "" {
-		t.Fatalf("form still open on %q", current.form.step)
-	}
-}
-
-func TestRecoveryFormBackShowsCurrentChoice(t *testing.T) {
-	_, current := startRecoveryWithKeys(t, "up", "up", "enter", "down", "down", "enter", "esc")
-	if options := current.form.options(); current.form.step != "database service" || options[current.form.cursor] != "rds" {
-		t.Fatalf("step %q cursor on %q, want database service on rds", current.form.step, options[current.form.cursor])
-	}
-	current = send(current, keyPress("esc"))
-	if options := current.form.options(); current.form.step != "cloud" || options[current.form.cursor] != "aws" {
-		t.Fatalf("step %q cursor on %q, want cloud on aws", current.form.step, options[current.form.cursor])
-	}
-}
-
-func TestRecoveryFormMenuKeyCloses(t *testing.T) {
-	_, current := startRecoveryWithKeys(t, "up", "up", "enter", "down", "enter", "enter", "m")
-	if current.form.step != "" {
-		t.Fatalf("form still open on %q", current.form.step)
-	}
-}
-
-func TestRecoveryFormStartsTwice(t *testing.T) {
-	started, _ := startRecoveryWithKeys(t, "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter")
 	if len(started) != 2 {
 		t.Fatalf("started %d recoveries, want 2", len(started))
 	}
 }
 
-func TestRecoveryFormStartsCustomSize(t *testing.T) {
-	started, _ := startRecoveryWithKeys(t,
-		"enter", "enter", "enter", // local, docker, crash
-		"5", "enter", // repetitions
-		"down", "enter", // customize
-		"0", ".", "5", "enter", // vCPU
-		"1", "0", "2", "4", "enter", // memory MiB
-		"2", "0", "enter", // disk GiB
-		"enter", // scale
-		"enter", // confirm
-	)
-	want := defaultRecovery()
-	want.Repetitions = 5
-	want.Request.VCPU = 0.5
-	want.Request.MemoryMiB = 1024
-	want.Request.DiskGiB = 20
-	if len(started) != 1 || started[0] != want {
-		t.Fatalf("started %+v, want %+v", started, want)
-	}
-}
-
-func TestRecoveryFormRejectsInvalidNumber(t *testing.T) {
-	started, current := startRecoveryWithKeys(t, "enter", "enter", "enter", "0", "enter")
-	if current.form.step != "repetitions" || current.form.err == nil {
-		t.Fatalf("step = %q, err = %v, want repetitions with an error", current.form.step, current.form.err)
-	}
-	current = send(current, keyPress("backspace"), keyPress("x"), keyPress("2"), keyPress("enter"))
-	if current.form.step != "size" || current.form.cfg.Repetitions != 2 {
-		t.Fatalf("step = %q, repetitions = %d, want size and 2", current.form.step, current.form.cfg.Repetitions)
-	}
-	if len(started) != 0 {
-		t.Fatal("started a recovery")
-	}
-}
-
-func TestRecoveryFormQuitKeyQuits(t *testing.T) {
-	_, command := send(newTestModel(), keyPress("2"), keyPress("enter")).Update(keyPress("q"))
+func TestQuitKeyQuitsForm(t *testing.T) {
+	_, command := send(newTestModel(), keyPress("1"), keyPress("enter"), keyPress("enter")).Update(keyPress("q"))
 	if command == nil {
 		t.Fatal("q in the form returned no command")
 	}
 	if _, isQuit := command().(tea.QuitMsg); !isQuit {
 		t.Fatal("q in the form did not quit")
-	}
-}
-
-func TestRecoveryFormConfirmShowsChoices(t *testing.T) {
-	for _, test := range []struct {
-		keys        []string
-		want        []string
-		wantWarning bool
-	}{
-		{[]string{"enter", "enter", "enter", "enter", "enter"}, []string{"cloud              local", "database service   docker", "crash", "memory             8192 MiB", "disk               provider default"}, false},
-		{[]string{"up", "up", "enter", "enter", "down", "enter", "down", "enter", "enter", "enter"}, []string{"cloud              aws", "database service   aurora", "high availability  yes", "failover"}, true},
-	} {
-		started, current := startRecoveryWithKeys(t, test.keys...)
-		if current.form.step != "confirm" || len(started) != 0 {
-			t.Fatalf("%v: step = %q, started %d, want confirm and none started", test.keys, current.form.step, len(started))
-		}
-		summary := strings.Join(current.form.lines(), "\n")
-		for _, want := range test.want {
-			if !strings.Contains(summary, want) {
-				t.Errorf("%v: summary has no %q:\n%s", test.keys, want, summary)
-			}
-		}
-		if hasWarning := strings.Contains(summary, "resources that cost money"); hasWarning != test.wantWarning {
-			t.Errorf("%v: cost warning shown = %v, want %v", test.keys, hasWarning, test.wantWarning)
-		}
-	}
-}
-
-func TestRecoveryFormEscapeFromConfirmGoesBack(t *testing.T) {
-	_, current := startRecoveryWithKeys(t, "enter", "enter", "enter", "enter", "enter", "esc")
-	if current.form.step != "size" {
-		t.Fatalf("step = %q, want size", current.form.step)
 	}
 }
 
