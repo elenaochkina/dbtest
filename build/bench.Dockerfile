@@ -1,4 +1,5 @@
-# Image for cmd/bench, the containerized load generator.
+# Image for cmd/bench, which builds tables, runs pgbench or HammerDB once, or
+# finds the client count with the most throughput.
 #
 FROM golang:1.25 AS build
 WORKDIR /src

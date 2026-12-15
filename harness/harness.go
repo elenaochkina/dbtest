@@ -46,19 +46,17 @@ type Runner interface {
 	Exited(ctx context.Context, h Handle) (bool, error)
 }
 
-// Images names the probe, bench and tester containers: an image tag on
-// Docker, a task definition on Fargate, a job on Cloud Run.
+// Images names the probe and bench containers: an image tag on Docker, a task
+// definition on Fargate, a job on Cloud Run.
 type Images struct {
-	Probe  string
-	Bench  string
-	Tester string
+	Probe string
+	Bench string
 }
 
-// Definitions that terraform/gcp and harnesterraform/aws create.
+// Definitions that terraform/gcp and terraform/aws create.
 const (
-	ProbeName  = "dbtest-probe"
-	BenchName  = "dbtest-bench"
-	TesterName = "dbtest-tester"
+	ProbeName = "dbtest-probe"
+	BenchName = "dbtest-bench"
 )
 
 // RunnerName names a Runner implementation. A cloud lists the ones it can build.

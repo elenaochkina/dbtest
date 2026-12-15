@@ -57,9 +57,8 @@ type BenchContainerInput struct {
 	Name   string
 	// DSN addresses the database as a sibling container sees it, which is not the
 	// address the worker uses.
-	DSN      string
-	Workload string // pgbench, warehouse or tpcc
-	// BenchmarkTool is the tester's benchmark tool: hammerdb or pgbench.
+	DSN           string
+	Workload      string // pgbench, warehouse or tpcc
 	BenchmarkTool string
 	Init          bool // runs only the setup phase
 	// Scale sets how much data pgbench writes.
@@ -68,7 +67,7 @@ type BenchContainerInput struct {
 	Clients    int
 	Duration   time.Duration
 	RampUp     time.Duration
-	// PeakFinder runs the tester image's peak search instead of one bench run.
+	// PeakFinder runs bench find-peak instead of one bench run.
 	PeakFinder *peakfinder.Config
 }
 
@@ -80,7 +79,7 @@ type BenchResult struct {
 	ElapsedS float64            `json:"elapsed_s"`
 	Aborted  bool               `json:"aborted"`
 	Error    string             `json:"error,omitempty"`
-	// Trials holds the tester's timed runs.
+	// Trials holds the peak search's timed runs.
 	Trials []BenchTrial `json:"trials,omitempty"`
 }
 
@@ -386,10 +385,11 @@ func benchSpec(in BenchContainerInput) harness.Spec {
 	if in.PeakFinder != nil {
 		return peakFinderSpec(in)
 	}
-	args := []string{"-dsn", in.DSN}
+	mode := "run"
 	if in.Init {
-		args = append(args, "-init")
+		mode = "init"
 	}
+	args := []string{mode, "-dsn", in.DSN}
 	if in.Workload != "" {
 		args = append(args, "-workload", in.Workload)
 	}
@@ -416,12 +416,15 @@ func benchSpec(in BenchContainerInput) harness.Spec {
 	}
 }
 
-// peakFinderSpec runs the tester image's peak search.
+// peakFinderSpec runs bench find-peak.
 func peakFinderSpec(in BenchContainerInput) harness.Spec {
 	settings := in.PeakFinder
-	args := []string{"-dsn", in.DSN, "-tool", in.BenchmarkTool}
-	if in.BenchmarkTool == "hammerdb" {
+	args := []string{"find-peak", "-dsn", in.DSN, "-tool", in.BenchmarkTool}
+	switch in.BenchmarkTool {
+	case "hammerdb":
 		args = append(args, "-warehouses", strconv.Itoa(in.Warehouses))
+	case "pgbench":
+		args = append(args, "-scale", strconv.Itoa(in.Scale))
 	}
 	args = append(args,
 		"-min-clients", strconv.Itoa(settings.MinClients),
