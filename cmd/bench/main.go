@@ -84,11 +84,10 @@ func bench(args []string, initOnly bool) {
 	)
 	switch *name {
 	case "pgbench":
-		res, err = runPgbench(ctx, *dsn, initOnly, pgbench.Config{
-			ScaleFactor: *scale,
-			Clients:     *clients,
-			WarmUp:      *rampUp,
-			Duration:    *duration,
+		res, err = runPgbench(ctx, *dsn, initOnly, map[string]int{"scale": *scale}, pgbench.Config{
+			Clients:  *clients,
+			WarmUp:   *rampUp,
+			Duration: *duration,
 		})
 	case "tpcc":
 		res, err = runTPCC(ctx, *dsn, initOnly, hammerdb.Config{
@@ -114,7 +113,7 @@ func bench(args []string, initOnly bool) {
 }
 
 // runPgbench creates the pgbench tables, or runs the built-in TPC-B-like script.
-func runPgbench(ctx context.Context, dsn string, initOnly bool, cfg pgbench.Config) (res result, err error) {
+func runPgbench(ctx context.Context, dsn string, initOnly bool, variables map[string]int, cfg pgbench.Config) (res result, err error) {
 	res = result{Workload: "pgbench", Phase: "run"}
 	if initOnly {
 		res.Phase = "init"
@@ -123,8 +122,11 @@ func runPgbench(ctx context.Context, dsn string, initOnly bool, cfg pgbench.Conf
 	start := time.Now()
 	defer func() { res.ElapsedS = time.Since(start).Seconds() }()
 
+	if cfg.Workload, err = pgbench.LoadWorkload("tpcb-like", variables); err != nil {
+		return res, err
+	}
 	if initOnly {
-		return res, pgbench.Initialize(ctx, dsn, cfg)
+		return res, pgbench.Initialize(ctx, dsn, cfg.Workload)
 	}
 	out, err := pgbench.Run(ctx, dsn, cfg, nil)
 	if err != nil {

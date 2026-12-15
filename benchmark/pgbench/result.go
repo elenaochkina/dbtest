@@ -18,7 +18,6 @@ type Result struct {
 	LatencyP50Ms    float64
 	LatencyP95Ms    float64
 	LatencyP99Ms    float64
-	ScaleFactor     int
 	Clients         int
 	Threads         int
 	Duration        time.Duration

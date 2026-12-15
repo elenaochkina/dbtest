@@ -1,0 +1,1 @@
+TRUNCATE pgbench_history;
