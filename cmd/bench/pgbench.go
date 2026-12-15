@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/elenaochkina/dbtest/pgbench"
+	"github.com/elenaochkina/dbtest/benchmark/pgbench"
 )
 
 // workloadVariables is a repeatable -var name=value flag:
@@ -50,19 +50,19 @@ func pgbenchVariables(workload string, scale int, vars workloadVariables) map[st
 func newPgbench(dsn, name string, overrides map[string]int) benchmarkTool {
 	var workload pgbench.Workload
 	return benchmarkTool{
-		workload:   name,
-		throughput: "tps",
-		minClients: 1,
-		maxClients: 256,
-		rampUp:     30 * time.Second,
-		duration:   2 * time.Minute,
+		workload:         name,
+		throughputMetric: "tps",
+		minClients:       1,
+		maxClients:       256,
+		rampUp:           30 * time.Second,
+		duration:         2 * time.Minute,
 		prepare: func(ctx context.Context) error {
 			var err error
 			workload, err = pgbench.LoadWorkload(name, overrides)
 			return err
 		},
-		maintain: func(ctx context.Context) (bool, error) {
-			return pgbench.Maintain(ctx, dsn, workload)
+		reset: func(ctx context.Context) (bool, error) {
+			return pgbench.Reset(ctx, dsn, workload)
 		},
 		run: func(ctx context.Context, clients int, rampUp, duration time.Duration) (map[string]float64, error) {
 			out, err := pgbench.Run(ctx, dsn, pgbench.Config{Workload: workload, Clients: clients, WarmUp: rampUp, Duration: duration}, nil)

@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/elenaochkina/dbtest/benchmark/pgbench"
 	"github.com/elenaochkina/dbtest/internal/service"
-	"github.com/elenaochkina/dbtest/pgbench"
 	"github.com/elenaochkina/dbtest/provider"
 	"github.com/elenaochkina/dbtest/temporal/workflows"
 )

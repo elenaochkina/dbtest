@@ -15,7 +15,7 @@ type PgbenchWorkflowConfig struct {
 	Cloud    provider.CloudName
 	Provider provider.DBServiceName
 	Request  provider.ProvisionRequest
-	// Workload is tpcb-like or a folder under pgbench/workloads, such as
+	// Workload is tpcb-like or a folder under benchmark/pgbench/workloads, such as
 	// local/dbos_queue. WorkloadVariables override its variables.
 	Workload          string
 	WorkloadVariables map[string]int
@@ -29,7 +29,7 @@ type PgbenchWorkflowConfig struct {
 
 // PgbenchWorkflow measures a pgbench workload at fixed client counts. It builds
 // the tables once, then runs every client count in order cfg.Repetitions
-// times, each after maintenance, and records one row per run.
+// times, each after a reset, and records one row per run.
 func PgbenchWorkflow(ctx workflow.Context, cfg PgbenchWorkflowConfig) error {
 	valid := cfg.Workload != "" && len(cfg.Clients) > 0 && cfg.Repetitions >= 1 &&
 		cfg.Duration >= time.Minute && cfg.BuildTimeout > 0

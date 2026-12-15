@@ -1,6 +1,6 @@
 ---
 name: create-workload
-description: Create a custom pgbench workload for dbtest that matches a customer's application - either explore their application's code repository (schema, seed data, queries) or interview them about their needs, write a workload folder (workload.json, schema.sql, load.sql, reset.sql, transaction scripts) under pgbench/workloads/local/, and check it on a local Postgres. Use when someone wants to benchmark databases for their own application, workload or queries, or to add a custom or client workload.
+description: Create a custom pgbench workload for dbtest that matches a customer's application - either explore their application's code repository (schema, seed data, queries) or interview them about their needs, write a workload folder (workload.json, schema.sql, load.sql, reset.sql, transaction scripts) under benchmark/pgbench/workloads/local/, and check it on a local Postgres. Use when someone wants to benchmark databases for their own application, workload or queries, or to add a custom or client workload.
 ---
 
 # Create a custom pgbench workload
@@ -73,7 +73,7 @@ are examples only, not existing workloads.
   or run any of its code. Don't connect to databases or services named in
   its config. Clone or download code into a new temporary folder, never into
   their working copy or dbtest. Everything you write goes into dbtest's
-  `pgbench/workloads/local/`.
+  `benchmark/pgbench/workloads/local/`.
 - **Model only code you have read.** Read the files themselves. If you can't
   clone or download them, stop and tell the customer; never model from
   search results, summaries or memory.
@@ -81,7 +81,7 @@ are examples only, not existing workloads.
   if you see a password, key or DSN, don't repeat it anywhere.
 - **No credentials in files.** Don't write a DSN, password or host into the
   folder or the conversation summary.
-- **The folder stays local.** Write it under `pgbench/workloads/local/`,
+- **The folder stays local.** Write it under `benchmark/pgbench/workloads/local/`,
   which git ignores. Don't `git add -f` it, commit it, or open a pull request
   with it. It is built into the bench image the customer pushes to their own
   registry.
@@ -275,7 +275,7 @@ code or request says otherwise). Get their agreement before writing files.
 ## 4. Write the folder
 
 ```
-pgbench/workloads/local/<name>/
+benchmark/pgbench/workloads/local/<name>/
   workload.json
   schema.sql
   load.sql
@@ -421,7 +421,7 @@ END;
 - With `prepared`, variables can stand for values only, not table or column
   names.
 
-`pgbench/workloads/tpcb_wide/` is a complete working example.
+`benchmark/pgbench/workloads/tpcb_wide/` is a complete working example.
 
 ## 5. Check it on a local Postgres
 
@@ -445,7 +445,7 @@ sleep 2
 psql -X -q -d postgres://postgres:check@localhost:55432/postgres \
   -c "CREATE ROLE workload LOGIN PASSWORD 'check'" -c "CREATE DATABASE workload OWNER workload"
 export DSN=postgres://workload:check@localhost:55432/workload
-W=pgbench/workloads/local/<name>
+W=benchmark/pgbench/workloads/local/<name>
 
 psql -X -q -v ON_ERROR_STOP=1 -1 -v customers=1000 -v products=100 \
   -f $W/schema.sql -f $W/load.sql -d "$DSN"

@@ -13,7 +13,7 @@ var startableWorkflows = []struct {
 }{
 	{"recovery", openRecoveryForm},
 	{"pgbench", openPgbenchForm},
-	{"search", openSearchForm},
+	{"peakfinder", openPeakFinderForm},
 	{"hammerdb", openHammerDBForm},
 }
 

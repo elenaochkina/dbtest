@@ -1,10 +1,10 @@
-// Command bench builds a workload's tables, runs it once, or searches for the
+// Command bench builds a workload's tables, runs it once, or finds the
 // client count with the most throughput:
 //
 //	bench init   -dsn … -workload pgbench -scale 200
 //	bench init   -dsn … -workload pgbench -pgbench-workload local/shop -var customers=1000000
 //	bench run    -dsn … -workload tpcc -warehouses 32 -clients 16
-//	bench search -dsn … -tool pgbench -pgbench-workload tpcb_wide -min-clients 8 -max-clients 128
+//	bench find-peak -dsn … -tool pgbench -pgbench-workload tpcb_wide -min-clients 8 -max-clients 128
 //
 // It prints the result as a single JSON line.
 package main
@@ -21,8 +21,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/elenaochkina/dbtest/hammerdb"
-	"github.com/elenaochkina/dbtest/pgbench"
+	"github.com/elenaochkina/dbtest/benchmark/hammerdb"
+	"github.com/elenaochkina/dbtest/benchmark/pgbench"
 )
 
 // result is the contract between bench and the harness. Metrics comes from the
@@ -49,15 +49,15 @@ func main() {
 		bench(os.Args[2:], true)
 	case "run":
 		bench(os.Args[2:], false)
-	case "search":
-		runSearch(os.Args[2:])
+	case "find-peak":
+		runFindPeak(os.Args[2:])
 	default:
 		usage()
 	}
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: bench init|run|search [flags]")
+	fmt.Fprintln(os.Stderr, "usage: bench init|run|find-peak [flags]")
 	os.Exit(2)
 }
 
@@ -67,14 +67,14 @@ func bench(args []string, initOnly bool) {
 	dsn := flags.String("dsn", "", "target database DSN (required)")
 	name := flags.String("workload", "pgbench", "workload name (pgbench, tpcc)")
 	scale := flags.Int("scale", 1, "pgbench scale factor, for tpcb-like")
-	pgbenchWorkload := flags.String("pgbench-workload", "tpcb-like", "pgbench workload: tpcb-like or a folder under pgbench/workloads")
+	pgbenchWorkload := flags.String("pgbench-workload", "tpcb-like", "pgbench workload: tpcb-like or a folder under benchmark/pgbench/workloads")
 	vars := workloadVariables{}
 	flags.Var(vars, "var", "pgbench workload variable name=value; repeatable")
 	clients := flags.Int("clients", 4, "client count (pgbench clients, tpcc virtual users)")
 	duration := flags.Duration("duration", 30*time.Second, "how long the measured phase runs")
 	rampUp := flags.Duration("rampup", 2*time.Minute, "unmeasured phase before the measured one (tpcc ramp-up, pgbench warm-up)")
 	warehouses := flags.Int("warehouses", 5, "number of tpcc warehouses")
-	maintenance := flags.Bool("maintenance", true, "for a pgbench run, restore the starting data, then VACUUM ANALYZE and CHECKPOINT, before measuring")
+	reset := flags.Bool("reset", true, "for a pgbench run, restore the starting data, then VACUUM ANALYZE and CHECKPOINT, before measuring")
 	flags.Parse(args)
 
 	if *dsn == "" {
@@ -92,7 +92,7 @@ func bench(args []string, initOnly bool) {
 	)
 	switch *name {
 	case "pgbench":
-		res, err = runPgbench(ctx, *dsn, initOnly, *maintenance, *pgbenchWorkload, pgbenchVariables(*pgbenchWorkload, *scale, vars), pgbench.Config{
+		res, err = runPgbench(ctx, *dsn, initOnly, *reset, *pgbenchWorkload, pgbenchVariables(*pgbenchWorkload, *scale, vars), pgbench.Config{
 			Clients:  *clients,
 			WarmUp:   *rampUp,
 			Duration: *duration,
@@ -121,8 +121,8 @@ func bench(args []string, initOnly bool) {
 }
 
 // runPgbench builds the named pgbench workload's tables, or runs it once,
-// after maintenance when it is set.
-func runPgbench(ctx context.Context, dsn string, initOnly, maintenance bool, name string, overrides map[string]int, cfg pgbench.Config) (res result, err error) {
+// after a reset when reset is set.
+func runPgbench(ctx context.Context, dsn string, initOnly, reset bool, name string, overrides map[string]int, cfg pgbench.Config) (res result, err error) {
 	res = result{Workload: "pgbench", Phase: "run"}
 	if initOnly {
 		res.Phase = "init"
@@ -143,13 +143,13 @@ func runPgbench(ctx context.Context, dsn string, initOnly, maintenance bool, nam
 	if err != nil {
 		return res, fmt.Errorf("select 1 baseline: %w", err)
 	}
-	maintenanceSeconds := 0.0
-	if maintenance {
-		maintenanceStart := time.Now()
-		if _, err := pgbench.Maintain(ctx, dsn, cfg.Workload); err != nil {
-			return res, fmt.Errorf("maintenance: %w", err)
+	resetSeconds := 0.0
+	if reset {
+		resetStart := time.Now()
+		if _, err := pgbench.Reset(ctx, dsn, cfg.Workload); err != nil {
+			return res, fmt.Errorf("reset: %w", err)
 		}
-		maintenanceSeconds = time.Since(maintenanceStart).Seconds()
+		resetSeconds = time.Since(resetStart).Seconds()
 	}
 	out, err := pgbench.Run(ctx, dsn, cfg, nil)
 	if err != nil {
@@ -157,8 +157,8 @@ func runPgbench(ctx context.Context, dsn string, initOnly, maintenance bool, nam
 	}
 	res.Metrics = out.Metrics()
 	maps.Copy(res.Metrics, baseline)
-	if maintenance {
-		res.Metrics["maintenance_s"] = maintenanceSeconds
+	if reset {
+		res.Metrics["reset_s"] = resetSeconds
 	}
 	return res, nil
 }
