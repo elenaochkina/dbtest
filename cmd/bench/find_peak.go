@@ -61,7 +61,10 @@ func runFindPeak(args []string) {
 	dsn := flags.String("dsn", "", "target database DSN (required)")
 	toolName := flags.String("tool", "hammerdb", "benchmark tool: hammerdb or pgbench")
 	warehouses := flags.Int("warehouses", 32, "warehouses in the built schema, for hammerdb")
-	scale := flags.Int("scale", 1, "scale factor of the built tables, for pgbench")
+	scale := flags.Int("scale", 1, "scale factor of the built tables, for pgbench tpcb-like")
+	pgbenchWorkload := flags.String("pgbench-workload", "tpcb-like", "pgbench workload: tpcb-like or a folder under benchmark/pgbench/workloads")
+	vars := workloadVariables{}
+	flags.Var(vars, "var", "pgbench workload variable name=value; repeatable")
 	minClients := flags.Int("min-clients", 0, "fewest clients to try (default 8 for hammerdb, 1 for pgbench)")
 	maxClients := flags.Int("max-clients", 0, "most clients to try (default 128 for hammerdb, 256 for pgbench)")
 	resolution := flags.Int("resolution", 4, "client gap at which a bisection stops")
@@ -82,7 +85,7 @@ func runFindPeak(args []string) {
 	case "hammerdb":
 		benchmark = newHammerDB(*dsn, *warehouses)
 	case "pgbench":
-		benchmark = newPgbench(*dsn, *scale)
+		benchmark = newPgbench(*dsn, *pgbenchWorkload, pgbenchVariables(*pgbenchWorkload, *scale, vars))
 	default:
 		slog.Error("-tool must be hammerdb or pgbench", "tool", *toolName)
 		os.Exit(2)

@@ -116,15 +116,16 @@ func Run(ctx context.Context, dsn string, cfg Config, tel *telemetry.Telemetry) 
 		return Result{}, err
 	}
 	result := Result{
-		TPS:          tps,
-		TPSNoise:     noise,
-		LatencyP50Ms: percentile(latencies, 0.50),
-		LatencyP95Ms: percentile(latencies, 0.95),
-		LatencyP99Ms: percentile(latencies, 0.99),
-		Clients:      cfg.Clients,
-		Threads:      threads,
-		Duration:     cfg.Duration,
-		Provider:     cfg.Provider,
+		FailedTransactions: failedTransactions(string(out)),
+		TPS:                tps,
+		TPSNoise:           noise,
+		LatencyP50Ms:       percentile(latencies, 0.50),
+		LatencyP95Ms:       percentile(latencies, 0.95),
+		LatencyP99Ms:       percentile(latencies, 0.99),
+		Clients:            cfg.Clients,
+		Threads:            threads,
+		Duration:           cfg.Duration,
+		Provider:           cfg.Provider,
 	}
 	result.LatencyAvgMs, result.LatencyStddevMs = meanAndStddev(latencies)
 
@@ -149,6 +150,20 @@ func Run(ctx context.Context, dsn string, cfg Config, tel *telemetry.Telemetry) 
 // progressRe matches a -P line: the seconds since the run started and the
 // TPS of the interval ending then.
 var progressRe = regexp.MustCompile(`(?m)^progress: ([\d.]+) s, ([\d.]+) tps`)
+
+// failedRe matches pgbench's count of failed transactions.
+var failedRe = regexp.MustCompile(`(?m)^number of failed transactions: (\d+)`)
+
+// failedTransactions returns the run's failed transactions, or 0 when the
+// output has no count.
+func failedTransactions(output string) int {
+	match := failedRe.FindStringSubmatch(output)
+	if match == nil {
+		return 0
+	}
+	failed, _ := strconv.Atoi(match[1])
+	return failed
+}
 
 // measuredTPS returns the mean TPS of the progress intervals that start at or
 // after warmUp, and their standard deviation as a fraction of that mean.

@@ -14,7 +14,8 @@ import (
 	"go.temporal.io/sdk/testsuite"
 )
 
-func hammerDBEnv(t *testing.T) *testsuite.TestWorkflowEnvironment {
+// benchEnv is databaseEnv with a StartBench that succeeds.
+func benchEnv(t *testing.T) *testsuite.TestWorkflowEnvironment {
 	env := databaseEnv(activities.ResolvedRunner{Name: harness.Docker})
 	env.OnActivity("StartBench", mock.Anything, mock.Anything).Return(harness.Handle{ID: "c1", SelfExits: true}, nil)
 	return env
@@ -44,12 +45,12 @@ var hammerDBConfig = HammerDBWorkflowConfig{
 	Warehouses:   2,
 	VirtualUsers: 4,
 	Duration:     time.Minute,
-	Runs:         3,
+	Repetitions:  3,
 	BuildTimeout: time.Hour,
 }
 
 func TestHammerDBWorkflowSavesEachRun(t *testing.T) {
-	env := hammerDBEnv(t)
+	env := benchEnv(t)
 	env.OnActivity("WaitForBenchResult", mock.Anything, mock.Anything).Return(activities.BenchResult{
 		Metrics: map[string]float64{"nopm": 1000, "tpm": 2200},
 	}, nil)
@@ -73,7 +74,7 @@ func TestHammerDBWorkflowSavesEachRun(t *testing.T) {
 }
 
 func TestHammerDBWorkflowStopsBenchOnFailedWait(t *testing.T) {
-	env := hammerDBEnv(t)
+	env := benchEnv(t)
 	env.OnActivity("WaitForBenchResult", mock.Anything, mock.Anything).Return(activities.BenchResult{}, errors.New("bench failed"))
 	env.OnActivity("StopBench", mock.Anything, mock.Anything).Return(nil)
 
@@ -86,7 +87,7 @@ func TestHammerDBWorkflowStopsBenchOnFailedWait(t *testing.T) {
 }
 
 func TestHammerDBWorkflowRejectsConfig(t *testing.T) {
-	env := hammerDBEnv(t)
+	env := benchEnv(t)
 	cfg := hammerDBConfig
 	cfg.Duration = 30 * time.Second
 	env.ExecuteWorkflow(HammerDBWorkflow, cfg)

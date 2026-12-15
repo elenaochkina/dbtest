@@ -24,6 +24,17 @@ tps = 800.0 (without initial connection time)
 	}
 }
 
+func TestFailedTransactions(t *testing.T) {
+	output := "transaction type: workload.sql\nnumber of transactions actually processed: 130914\n" +
+		"number of failed transactions: 17 (0.013%)\nlatency average = 0.611 ms\n"
+	if got := failedTransactions(output); got != 17 {
+		t.Errorf("failedTransactions = %d, want 17", got)
+	}
+	if got := failedTransactions("no summary"); got != 0 {
+		t.Errorf("failedTransactions without a count = %d, want 0", got)
+	}
+}
+
 func TestMeasuredLatenciesSkipsWarmUpAndFailures(t *testing.T) {
 	thread0 := "0 1 2000 0 1700000000 2000\n0 7 3000 0 1700000010 503000\n"
 	thread1 := "1 1 4000 0 1700000001 4000\n1 9 failed 0 1700000011 0\n1 8 1000 0 1700000012 1000\n"

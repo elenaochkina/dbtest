@@ -26,7 +26,7 @@ func folder(definition string) fstest.MapFS {
 }
 
 func TestLoadWorkloadTpcbWide(t *testing.T) {
-	workload, err := LoadWorkload("tpcb-wide", nil)
+	workload, err := LoadWorkload("tpcb_wide", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

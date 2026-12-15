@@ -18,10 +18,13 @@ type Result struct {
 	LatencyP50Ms    float64
 	LatencyP95Ms    float64
 	LatencyP99Ms    float64
-	Clients         int
-	Threads         int
-	Duration        time.Duration
-	Provider        string
+	// FailedTransactions counts transactions that ended in a serialization or
+	// deadlock error, over the whole run, warm-up included.
+	FailedTransactions int
+	Clients            int
+	Threads            int
+	Duration           time.Duration
+	Provider           string
 }
 
 // Metrics is the domain-neutral observability view over a Result, satisfying
@@ -29,14 +32,15 @@ type Result struct {
 // persistence keeps using the struct fields directly.
 func (r Result) Metrics() map[string]float64 {
 	return map[string]float64{
-		"tps":               r.TPS,
-		"tps_noise":         r.TPSNoise,
-		"latency_avg_ms":    r.LatencyAvgMs,
-		"latency_stddev_ms": r.LatencyStddevMs,
-		"latency_p50_ms":    r.LatencyP50Ms,
-		"latency_p95_ms":    r.LatencyP95Ms,
-		"latency_p99_ms":    r.LatencyP99Ms,
-		"threads":           float64(r.Threads),
+		"tps":                 r.TPS,
+		"tps_noise":           r.TPSNoise,
+		"latency_avg_ms":      r.LatencyAvgMs,
+		"latency_stddev_ms":   r.LatencyStddevMs,
+		"latency_p50_ms":      r.LatencyP50Ms,
+		"latency_p95_ms":      r.LatencyP95Ms,
+		"latency_p99_ms":      r.LatencyP99Ms,
+		"threads":             float64(r.Threads),
+		"failed_transactions": float64(r.FailedTransactions),
 	}
 }
 

@@ -87,7 +87,7 @@ func TestPeakThroughputWorkflowRejectsInvalidConfig(t *testing.T) {
 	}
 	for name, change := range invalid {
 		t.Run(name, func(t *testing.T) {
-			env := hammerDBEnv(t)
+			env := benchEnv(t)
 			cfg := peakThroughputConfig
 			change(&cfg)
 			env.ExecuteWorkflow(PeakThroughputWorkflow, cfg)
