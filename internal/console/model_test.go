@@ -82,14 +82,21 @@ func TestCursorStopsAtBottom(t *testing.T) {
 }
 
 func TestDigitSelectsAction(t *testing.T) {
-	current := send(newTestModel(), keyPress("3"))
-	if current.cursor != 2 {
-		t.Fatalf("cursor = %d, want 2", current.cursor)
+	current := send(newTestModel(), keyPress("2"))
+	if current.cursor != 1 {
+		t.Fatalf("cursor = %d, want 1", current.cursor)
+	}
+}
+
+func TestDigitPastLastActionIsIgnored(t *testing.T) {
+	current := send(newTestModel(), keyPress("2"), keyPress(fmt.Sprint(len(actions)+1)))
+	if current.cursor != 1 {
+		t.Fatalf("cursor = %d, want 1", current.cursor)
 	}
 }
 
 func TestQuitKeys(t *testing.T) {
-	for _, keys := range [][]string{{"q"}, {"4", "enter"}} {
+	for _, keys := range [][]string{{"q"}, {"2", "enter"}} {
 		current := newTestModel()
 		var command tea.Cmd
 		for _, key := range keys {
@@ -106,10 +113,24 @@ func TestQuitKeys(t *testing.T) {
 	}
 }
 
-func TestEnterOnOtherActionDoesNotQuit(t *testing.T) {
-	_, command := send(newTestModel(), keyPress("1")).Update(keyPress("enter"))
+func TestStartWorkflowListsWorkflows(t *testing.T) {
+	next, command := send(newTestModel(), keyPress("1")).Update(keyPress("enter"))
+	current := next.(model)
 	if command != nil {
-		t.Fatal("enter on start pgbench returned a command")
+		t.Fatal("enter on start workflow returned a command")
+	}
+	if current.form == nil || current.form.title() != "START WORKFLOW" {
+		t.Fatalf("form = %v, want the workflow list", current.form)
+	}
+	if lines := current.form.lines(); !strings.Contains(lines[0], "recovery") {
+		t.Fatalf("workflow list = %q, want recovery first", lines)
+	}
+}
+
+func TestWorkflowListEscapeCloses(t *testing.T) {
+	current := send(newTestModel(), keyPress("1"), keyPress("enter"), keyPress("esc"))
+	if current.form != nil {
+		t.Fatalf("form still open on %q", current.form.title())
 	}
 }
 
@@ -118,9 +139,9 @@ func TestEnterOnOtherActionDoesNotQuit(t *testing.T) {
 func startRecoveryWithKeys(t *testing.T, keys ...string) ([]workflows.RecoveryWorkflowConfig, model) {
 	t.Helper()
 	var started []workflows.RecoveryWorkflowConfig
-	current := send(newTestModel(), keyPress("2"), keyPress("enter"))
-	current.startRecovery = func(cfg workflows.RecoveryWorkflowConfig) (string, error) {
-		started = append(started, cfg)
+	current := send(newTestModel(), keyPress("1"), keyPress("enter"), keyPress("enter"))
+	current.startWorkflow = func(workflow service.Workflow) (string, error) {
+		started = append(started, workflow.Config.(workflows.RecoveryWorkflowConfig))
 		return "recovery-test", nil
 	}
 	for _, key := range keys {
@@ -135,8 +156,8 @@ func startRecoveryWithKeys(t *testing.T, keys ...string) ([]workflows.RecoveryWo
 
 func TestRecoveryFormDockerSkipsHighAvailability(t *testing.T) {
 	_, current := startRecoveryWithKeys(t, "enter", "enter")
-	if current.form.step != "disruption" {
-		t.Fatalf("step = %q, want disruption", current.form.step)
+	if recoveryFormOf(t, current).step != "disruption" {
+		t.Fatalf("step = %q, want disruption", recoveryFormOf(t, current).step)
 	}
 	started, _ := startRecoveryWithKeys(t, "enter", "enter", "enter", "enter", "enter", "enter")
 	if len(started) != 1 || started[0] != defaultRecovery() {
@@ -154,8 +175,8 @@ func TestRecoveryFormServicesFollowCloud(t *testing.T) {
 		{[]string{"up", "up", "enter"}, []string{"aurora", "neon", "rds"}},
 	} {
 		_, current := startRecoveryWithKeys(t, test.keys...)
-		if options := current.form.options(); current.form.step != "database service" || !slices.Equal(options, test.options) {
-			t.Errorf("%v: step %q options %v, want database service %v", test.keys, current.form.step, options, test.options)
+		if options := recoveryFormOf(t, current).options(); recoveryFormOf(t, current).step != "database service" || !slices.Equal(options, test.options) {
+			t.Errorf("%v: step %q options %v, want database service %v", test.keys, recoveryFormOf(t, current).step, options, test.options)
 		}
 	}
 }
@@ -172,9 +193,9 @@ func TestRecoveryFormDisruptionsAndDefaults(t *testing.T) {
 		{[]string{"up", "up", "enter", "enter", "down", "enter"}, []string{"restart", "crash", "failover"}, "crash"},
 	} {
 		_, current := startRecoveryWithKeys(t, test.keys...)
-		options := current.form.options()
-		if !slices.Equal(options, test.options) || options[current.form.cursor] != test.want {
-			t.Errorf("%v: options %v at %d, want %v at %s", test.keys, options, current.form.cursor, test.options, test.want)
+		options := recoveryFormOf(t, current).options()
+		if !slices.Equal(options, test.options) || options[recoveryFormOf(t, current).cursor] != test.want {
+			t.Errorf("%v: options %v at %d, want %v at %s", test.keys, options, recoveryFormOf(t, current).cursor, test.options, test.want)
 		}
 	}
 }
@@ -188,42 +209,47 @@ func TestRecoveryFormStartsAuroraFailover(t *testing.T) {
 	if cfg.Cloud != provider.AWS || cfg.Provider != provider.Aurora || !cfg.Request.HighAvailability || cfg.Disruption != provider.Failover {
 		t.Fatalf("started %+v, want aurora HA failover", cfg)
 	}
-	if current.form.step != "" {
-		t.Fatalf("form still open on %q", current.form.step)
+	if current.form != nil {
+		t.Fatalf("form still open on %q", current.form.title())
 	}
 }
 
 func TestRecoveryFormEscapeGoesBackThenCloses(t *testing.T) {
 	_, current := startRecoveryWithKeys(t, "up", "up", "enter", "down", "down", "enter", "enter", "esc")
-	if current.form.step != "high availability" {
-		t.Fatalf("step = %q, want high availability", current.form.step)
+	if recoveryFormOf(t, current).step != "high availability" {
+		t.Fatalf("step = %q, want high availability", recoveryFormOf(t, current).step)
 	}
 	current = send(current, keyPress("esc"), keyPress("esc"), keyPress("esc"))
-	if current.form.step != "" {
-		t.Fatalf("form still open on %q", current.form.step)
+	if _, onList := current.form.(workflowChoice); !onList {
+		t.Fatalf("form = %v, want the workflow list", current.form)
+	}
+	current = send(current, keyPress("esc"))
+	if current.form != nil {
+		t.Fatalf("form still open on %q", current.form.title())
 	}
 }
 
 func TestRecoveryFormBackShowsCurrentChoice(t *testing.T) {
 	_, current := startRecoveryWithKeys(t, "up", "up", "enter", "down", "down", "enter", "esc")
-	if options := current.form.options(); current.form.step != "database service" || options[current.form.cursor] != "rds" {
-		t.Fatalf("step %q cursor on %q, want database service on rds", current.form.step, options[current.form.cursor])
+	if options := recoveryFormOf(t, current).options(); recoveryFormOf(t, current).step != "database service" || options[recoveryFormOf(t, current).cursor] != "rds" {
+		t.Fatalf("step %q cursor on %q, want database service on rds", recoveryFormOf(t, current).step, options[recoveryFormOf(t, current).cursor])
 	}
 	current = send(current, keyPress("esc"))
-	if options := current.form.options(); current.form.step != "cloud" || options[current.form.cursor] != "aws" {
-		t.Fatalf("step %q cursor on %q, want cloud on aws", current.form.step, options[current.form.cursor])
+	if options := recoveryFormOf(t, current).options(); recoveryFormOf(t, current).step != "cloud" || options[recoveryFormOf(t, current).cursor] != "aws" {
+		t.Fatalf("step %q cursor on %q, want cloud on aws", recoveryFormOf(t, current).step, options[recoveryFormOf(t, current).cursor])
 	}
 }
 
 func TestRecoveryFormMenuKeyCloses(t *testing.T) {
 	_, current := startRecoveryWithKeys(t, "up", "up", "enter", "down", "enter", "enter", "m")
-	if current.form.step != "" {
-		t.Fatalf("form still open on %q", current.form.step)
+	if current.form != nil {
+		t.Fatalf("form still open on %q", current.form.title())
 	}
 }
 
 func TestRecoveryFormStartsTwice(t *testing.T) {
-	started, _ := startRecoveryWithKeys(t, "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter")
+	// Six steps start the first; the menu, the workflow list and six steps start the second.
+	started, _ := startRecoveryWithKeys(t, "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter")
 	if len(started) != 2 {
 		t.Fatalf("started %d recoveries, want 2", len(started))
 	}
@@ -235,7 +261,7 @@ func TestRecoveryFormStartsCustomSize(t *testing.T) {
 		"5", "enter", // repetitions
 		"down", "enter", // customize
 		"0", ".", "5", "enter", // vCPU
-		"1", "0", "2", "4", "enter", // memory MiB
+		"1", ".", "5", "enter", // memory GiB
 		"2", "0", "enter", // disk GiB
 		"enter", // scale
 		"enter", // confirm
@@ -243,21 +269,42 @@ func TestRecoveryFormStartsCustomSize(t *testing.T) {
 	want := defaultRecovery()
 	want.Repetitions = 5
 	want.Request.VCPU = 0.5
-	want.Request.MemoryMiB = 1024
+	want.Request.MemoryMiB = 1536
 	want.Request.DiskGiB = 20
 	if len(started) != 1 || started[0] != want {
 		t.Fatalf("started %+v, want %+v", started, want)
 	}
 }
 
+func TestDatabaseServiceSetsItsDefaultSize(t *testing.T) {
+	_, current := startRecoveryWithKeys(t, "up", "enter", "down", "enter") // gcp, cloudsql
+	request := recoveryFormOf(t, current).cfg.Request
+	if want := defaultRequest(provider.CloudSQL); request != want || request.MemoryMiB != 53248 {
+		t.Fatalf("request = %+v, want %+v", request, want)
+	}
+}
+
+func TestDatabaseServiceKeepsCustomizedSize(t *testing.T) {
+	_, current := startRecoveryWithKeys(t,
+		"enter", "enter", "enter", "enter", // local, docker, crash, repetitions
+		"down", "enter", // customize
+		"4", "enter", // vCPU
+	)
+	current = send(current, keyPress("esc"), keyPress("esc"), keyPress("esc"), keyPress("esc"), keyPress("esc"), keyPress("enter"))
+	form := recoveryFormOf(t, current)
+	if form.step != "disruption" || form.cfg.Request.VCPU != 4 {
+		t.Fatalf("step = %q, vCPU = %v, want disruption and 4", form.step, form.cfg.Request.VCPU)
+	}
+}
+
 func TestRecoveryFormRejectsInvalidNumber(t *testing.T) {
 	started, current := startRecoveryWithKeys(t, "enter", "enter", "enter", "0", "enter")
-	if current.form.step != "repetitions" || current.form.err == nil {
-		t.Fatalf("step = %q, err = %v, want repetitions with an error", current.form.step, current.form.err)
+	if recoveryFormOf(t, current).step != "repetitions" || recoveryFormOf(t, current).err == nil {
+		t.Fatalf("step = %q, err = %v, want repetitions with an error", recoveryFormOf(t, current).step, recoveryFormOf(t, current).err)
 	}
 	current = send(current, keyPress("backspace"), keyPress("x"), keyPress("2"), keyPress("enter"))
-	if current.form.step != "size" || current.form.cfg.Repetitions != 2 {
-		t.Fatalf("step = %q, repetitions = %d, want size and 2", current.form.step, current.form.cfg.Repetitions)
+	if recoveryFormOf(t, current).step != "size" || recoveryFormOf(t, current).cfg.Repetitions != 2 {
+		t.Fatalf("step = %q, repetitions = %d, want size and 2", recoveryFormOf(t, current).step, recoveryFormOf(t, current).cfg.Repetitions)
 	}
 	if len(started) != 0 {
 		t.Fatal("started a recovery")
@@ -265,7 +312,7 @@ func TestRecoveryFormRejectsInvalidNumber(t *testing.T) {
 }
 
 func TestRecoveryFormQuitKeyQuits(t *testing.T) {
-	_, command := send(newTestModel(), keyPress("2"), keyPress("enter")).Update(keyPress("q"))
+	_, command := send(newTestModel(), keyPress("1"), keyPress("enter"), keyPress("enter")).Update(keyPress("q"))
 	if command == nil {
 		t.Fatal("q in the form returned no command")
 	}
@@ -280,12 +327,12 @@ func TestRecoveryFormConfirmShowsChoices(t *testing.T) {
 		want        []string
 		wantWarning bool
 	}{
-		{[]string{"enter", "enter", "enter", "enter", "enter"}, []string{"cloud              local", "database service   docker", "crash", "memory             8192 MiB", "disk               provider default"}, false},
+		{[]string{"enter", "enter", "enter", "enter", "enter"}, []string{"cloud              local", "database service   docker", "crash", "vCPU               8", "memory             64 GiB", "disk               200 GiB"}, false},
 		{[]string{"up", "up", "enter", "enter", "down", "enter", "down", "enter", "enter", "enter"}, []string{"cloud              aws", "database service   aurora", "high availability  yes", "failover"}, true},
 	} {
 		started, current := startRecoveryWithKeys(t, test.keys...)
-		if current.form.step != "confirm" || len(started) != 0 {
-			t.Fatalf("%v: step = %q, started %d, want confirm and none started", test.keys, current.form.step, len(started))
+		if recoveryFormOf(t, current).step != "confirm" || len(started) != 0 {
+			t.Fatalf("%v: step = %q, started %d, want confirm and none started", test.keys, recoveryFormOf(t, current).step, len(started))
 		}
 		summary := strings.Join(current.form.lines(), "\n")
 		for _, want := range test.want {
@@ -301,8 +348,8 @@ func TestRecoveryFormConfirmShowsChoices(t *testing.T) {
 
 func TestRecoveryFormEscapeFromConfirmGoesBack(t *testing.T) {
 	_, current := startRecoveryWithKeys(t, "enter", "enter", "enter", "enter", "enter", "esc")
-	if current.form.step != "size" {
-		t.Fatalf("step = %q, want size", current.form.step)
+	if recoveryFormOf(t, current).step != "size" {
+		t.Fatalf("step = %q, want size", recoveryFormOf(t, current).step)
 	}
 }
 
@@ -410,4 +457,14 @@ func TestRetryKeyChecksCloudsAgain(t *testing.T) {
 	if checks != 2 || current.clouds[0].status.State != provider.StateMisconfigured {
 		t.Fatalf("checks = %d, clouds = %+v, want 2 checks and misconfigured", checks, current.clouds)
 	}
+}
+
+// recoveryFormOf returns the model's open form, which must be the recovery form.
+func recoveryFormOf(t *testing.T, current model) form[workflows.RecoveryWorkflowConfig] {
+	t.Helper()
+	open, ok := current.form.(form[workflows.RecoveryWorkflowConfig])
+	if !ok {
+		t.Fatalf("form = %T, want the recovery form", current.form)
+	}
+	return open
 }

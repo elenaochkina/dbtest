@@ -21,8 +21,8 @@ func (m model) render() string {
 	inner := m.width - 4
 	status := m.statusLines()
 	middleTitle, middle := "ACTIONS", m.actionLines(inner)
-	if m.form.step != "" {
-		middleTitle, middle = "RECOVERY › "+m.form.step, m.form.lines()
+	if m.form != nil {
+		middleTitle, middle = m.form.title(), m.form.lines()
 	}
 	logHeight := m.height - 4 - len(status) - len(middle)
 	if inner < 20 || logHeight < 1 {

@@ -9,16 +9,12 @@ import (
 type action int
 
 const (
-	actionStartPgbench action = iota
-	actionStartRecovery
-	actionPastWorkflows
+	actionStartWorkflow action = iota
 	actionExit
 )
 
 var actions = [...]string{
-	actionStartPgbench:  "start pgbench",
-	actionStartRecovery: "start recovery",
-	actionPastWorkflows: "past workflows",
+	actionStartWorkflow: "start workflow",
 	actionExit:          "exit",
 }
 

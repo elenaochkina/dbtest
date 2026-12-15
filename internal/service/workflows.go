@@ -8,23 +8,33 @@ import (
 	"github.com/google/uuid"
 	"go.temporal.io/sdk/client"
 
+	"github.com/elenaochkina/dbtest/provider"
 	dbtemporal "github.com/elenaochkina/dbtest/temporal"
-	"github.com/elenaochkina/dbtest/temporal/workflows"
 )
 
-// StartRecovery starts a recovery workflow with cfg and returns its ID. It
-// logs when the workflow starts, completes or fails.
-func (l *Launcher) StartRecovery(cfg workflows.RecoveryWorkflowConfig) (string, error) {
+// Workflow is a workflow to start: its function and input, and the names its
+// ID is built from.
+type Workflow struct {
+	Name     string
+	Cloud    provider.CloudName
+	Provider provider.DBServiceName
+	Function any
+	Config   any
+}
+
+// StartWorkflow starts workflow with the ID <name>-<uuid>-<cloud>-<provider>
+// and returns the ID. It logs when the workflow starts, completes or fails.
+func (l *Launcher) StartWorkflow(workflow Workflow) (string, error) {
 	select {
 	case <-l.workerUp:
 	default:
 		return "", errors.New("the worker is not up yet")
 	}
-	id := fmt.Sprintf("recovery-%s-%s-%s", uuid.NewString(), cfg.Cloud, cfg.Provider)
+	id := fmt.Sprintf("%s-%s-%s-%s", workflow.Name, uuid.NewString(), workflow.Cloud, workflow.Provider)
 	run, err := l.worker.temporalClient.ExecuteWorkflow(l.ctx, client.StartWorkflowOptions{
 		ID:        id,
 		TaskQueue: dbtemporal.TaskQueue,
-	}, workflows.RecoveryWorkflow, cfg)
+	}, workflow.Function, workflow.Config)
 	if err != nil {
 		return "", fmt.Errorf("start %s: %w", id, err)
 	}
