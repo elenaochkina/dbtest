@@ -8,11 +8,11 @@ import (
 	"github.com/elenaochkina/dbtest/temporal/workflows"
 )
 
-// startPeakFinderWithKeys opens the peak finder form from the workflow list, presses
+// startPeakFinderWithKeys opens the peak finder form from the benchmark menu, presses
 // keys, and returns the configs started and the resulting form.
 func startPeakFinderWithKeys(t *testing.T, keys ...string) ([]workflows.PeakThroughputWorkflowConfig, Form) {
 	t.Helper()
-	current, _ := press(Choose(), "down", "down", "enter")
+	current, _ := press(Choose(), "down", "enter", "down", "enter")
 	current, returned := press(current, keys...)
 	var started []workflows.PeakThroughputWorkflowConfig
 	for _, workflow := range returned {
