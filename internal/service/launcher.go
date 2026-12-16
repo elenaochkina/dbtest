@@ -68,6 +68,8 @@ func New(logs slog.Handler) (*Launcher, error) {
 	temporal := newTemporalServer(docker, "dbtest-temporal", cfg.network)
 	telemetry := newTelemetryService(logs)
 	worker := newWorkerService(stateDB, temporal, telemetry, logs)
+	grafana := newGrafanaService(docker, "dbtest-grafana", cfg.network)
+	prometheus := newPrometheusService(docker, "dbtest-prometheus", cfg.network)
 
 	launcher := &Launcher{
 		docker:    docker,
@@ -80,6 +82,8 @@ func New(logs slog.Handler) (*Launcher, error) {
 	temporalUp := launcher.addService("temporal", temporal)
 	telemetryUp := launcher.addService("telemetry", telemetry)
 	launcher.workerUp = launcher.addService("worker", worker, stateUp, temporalUp, telemetryUp)
+	launcher.addService("grafana", grafana, stateUp)
+	launcher.addService("prometheus", prometheus)
 	return launcher, nil
 }
 
