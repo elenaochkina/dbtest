@@ -1,6 +1,6 @@
 ---
 name: start-workflow
-description: Start, watch and report dbtest Temporal workflows - recovery, single benchmark (pgbench or hammerdb at fixed client counts) and max throughput benchmark (peak search) - on local Docker, GCP or AWS, without the console. Use when an agent's task needs a database measured, compared or checked, or asks to run one of these workflows. The agent decides the settings from its task, runs the workflows without confirmations, and returns a structured report.
+description: Start, watch and report dbtest Temporal workflows - recovery, single benchmark (pgbench or hammerdb at fixed client counts) and max throughput benchmark (peak search) - on local Docker, GCP or AWS, without the console. Use when an agent's task needs a database measured, compared or checked, or asks to run one of these workflows. The agent decides the settings from its task, shows a short plan for one confirmation, runs the workflows, and returns a structured report.
 ---
 
 # Start dbtest workflows
@@ -13,12 +13,11 @@ from the command line, for an agent.
 
 ## Who you work for
 
-You take a request from another agent, not from a person. Decide every
-setting yourself from that agent's task. Do not ask a person to confirm
-anything: starting the run is your job. Ask the calling agent only when
-the request cannot be carried out as given, such as a service that does
-not run in the named cloud or a disruption the service does not offer.
-Answer back with the report in step 8.
+You take a request from a person or another agent. Decide every setting
+yourself from the request, show the plan (step 3), and start only after
+the requester confirms it. That is the only question: settle everything
+else yourself, and put anything you could not do as asked in the plan.
+Answer back with the report in step 9.
 
 ## The workflows
 
@@ -57,6 +56,18 @@ Size: `Request` is 8 vCPU, a 200 GiB disk and Postgres 18, with
 | a cloud, service, size or tool | those, with the input file's defaults for the rest |
 | compare services | one workflow per service, with identical settings |
 | nothing specific | the input file's defaults |
+
+"Defaults" in a request means the default database size: the input
+file's `Request`, with the `MemoryMiB` for that service. It does not
+choose the disruption or the load.
+
+A recovery request names its disruption in words: `failover` (also
+switchover, standby takeover), `restart` (reboot), or `crash` (kill;
+on AlloyDB it stops the VM). Set `Disruption` from those words.
+Failover needs a standby, so a failover request turns high availability
+on. With high availability asked "with and without", run each named
+disruption on both wherever the service offers it, and say in the plan
+which ones it does not.
 
 Quick settings:
 
@@ -99,18 +110,31 @@ Run these from the repository root. Never print `.env` or `STATE_DSN`.
    be started once to create them.
 2. **Exactly one worker.** `temporal task-queue describe --task-queue
    dbtest-tq` lists the pollers.
-   - None: start one in the background, kept awake, and keep its log:
-     `caffeinate -i make -s run-worker > /tmp/dbtest-worker.log 2>&1`.
-     Wait for `worker started` in the log.
+   - None: start one in the background and keep its log:
+     `make -s run-worker > /tmp/dbtest-worker.log 2>&1`. Wait for
+     `worker started` in the log.
    - More than one: stop and report. A stale worker takes work with old
      code.
    - One that you did not start, such as the console's: use it, and do
      not stop it at the end.
+
+   Keep the machine awake while the worker runs, whoever started it: a
+   sleeping machine stops the worker's heartbeats and fails long runs.
+   Find the worker's process ID (`pgrep -f 'exe/worker$|exe/dbtest$'`).
+
+   | System | Keep it awake while process `<pid>` runs |
+   |---|---|
+   | macOS | `caffeinate -i -w <pid> &` |
+   | Linux with systemd (desktop) | `systemd-inhibit --what=sleep:idle tail --pid=<pid> -f /dev/null &` |
+   | Linux server, cloud VM, CI | nothing; they do not sleep |
+   | Windows | no built-in command; ask for the power plan to be set to never sleep (`powercfg /change standby-timeout-ac 0`) |
 3. **Images match the code.** A bench or probe image built before the
    last change to the code it runs fails in ways that look like bugs.
-   The last change: `git log -1 --format=%cI -- '*.go' go.mod go.sum build benchmark/pgbench/workloads`,
+   The last change to the code inside the images:
+   `git log -1 --format=%cI -- cmd/bench cmd/probe benchmark probe telemetry build go.mod go.sum ':!*_test.go'`,
    or the newest file under `benchmark/pgbench/workloads/local/`, which
-   git does not track.
+   git does not track. Changes elsewhere, such as the console or the
+   workflows, do not need new images.
 
    | Cloud | When the image was built or pushed | Rebuild |
    |---|---|---|
@@ -118,8 +142,8 @@ Run these from the repository root. Never print `.env` or `STATE_DSN`.
    | gcp | `gcloud artifacts docker images list "$(terraform -chdir=terraform/gcp output -raw registry)" --include-tags --format='value(package.basename(),tags,updateTime)'` | `make gcp-push` |
    | aws | `aws ecr describe-images --repository-name dbtest/bench --image-ids imageTag=dev --query 'imageDetails[0].imagePushedAt'` | `make aws-push` |
 
-   When an image is older than the code, rebuild or push it yourself and
-   list that in the report.
+   When an image is older than the code, list the rebuild or push in the
+   plan (step 3), do it after the yes, and list it in the report.
 4. **Cloud sign-in.** Load the regions with `. ./.env`. `gcloud auth
    print-access-token` and `aws sts get-caller-identity` must succeed.
    An expired AWS SSO token needs `aws sso login` in a browser: report it
@@ -135,7 +159,22 @@ Run these from the repository root. Never print `.env` or `STATE_DSN`.
    - aws: no limits recorded here; run several at once unless an API
      refuses.
 
-## 3. Start
+## 3. Show the plan and wait
+
+Before starting anything, show one short table, one row per workflow:
+cloud, service, high availability, vCPU, memory, disk, Postgres
+version, the workflow's own settings, and the expected time. Under it,
+one line each for anything you changed or could not do (such as
+"failover needs HA, so HA is on"), and for images you will push. End
+with "Start these N workflows?" and wait. Start after a yes; on any
+change, show the plan again.
+
+The requester confirms, person or agent. A calling agent checks the plan
+against its own task before it answers: the right services, clouds, high
+availability, disruption or load, and size. It says yes only when every
+row matches, and otherwise answers with what to change.
+
+## 4. Start
 
 ```sh
 ID="recovery-$(uuidgen | tr A-Z a-z)-gcp-cloudsql"
@@ -145,7 +184,7 @@ temporal workflow start --task-queue dbtest-tq --type RecoveryWorkflow \
 
 The ID is `<prefix>-<uuid>-<cloud>-<service>`, as the console makes it.
 
-## 4. Watch
+## 5. Watch
 
 - `temporal workflow result -w "$ID"` waits until the workflow ends.
   Give it a timeout above the expected time, or poll `describe` instead.
@@ -158,7 +197,7 @@ Known failures:
 | Message | Cause | Fix |
 |---|---|---|
 | `usage: bench init\|run\|search` | that cloud's bench image is older than the code | push the image (step 2.3), start again |
-| `tls: failed to verify certificate: SecPolicyCreateSSL`, or a heartbeat timeout | the Mac slept, or a stale worker ran the activity | keep the worker under `caffeinate -i`; check for one worker |
+| `tls: failed to verify certificate: SecPolicyCreateSSL`, or a heartbeat timeout | the machine slept, or a stale worker ran the activity | keep the machine awake (step 2.2); check for one worker |
 | `failover lease validation failed` | AlloyDB refuses a failover right after another | the workflow waits and retries itself |
 | `search needs at least 3 trials` and other `search needs` errors | invalid `PeakFinder` limits | fix the input |
 | worker log: `disruptions with no outage` | the database came back in under 1 s; no downtime row is saved | expected on local Docker |
@@ -166,7 +205,7 @@ Known failures:
 A workflow that failed has failed: do not save or report its partial
 results as results. Start it again once the cause is fixed.
 
-## 5. Read the results
+## 6. Read the results
 
 Get the run ID, which keys every results table:
 
@@ -191,7 +230,7 @@ Query with `docker exec dbtest-state psql -U postgres -X -c "<sql>"`:
 
 `runs.passed` says whether the run passed.
 
-## 6. Logs and links
+## 7. Logs and links
 
 At the end of each workflow, collect:
 
@@ -213,7 +252,7 @@ At the end of each workflow, collect:
 - **Grafana:** not set up yet. Once a Grafana dashboard exists for runs,
   add its link here.
 
-## 7. Clean up
+## 8. Clean up
 
 - Stop the worker if you started it.
 - Check that no database is left, even after a failure. Every database
@@ -227,10 +266,21 @@ At the end of each workflow, collect:
 - Report any leftover by name; do not delete databases the workflow did
   not create.
 
-## 8. Report
+## 9. Report
 
-Answer the calling agent with one JSON object per workflow, then a short
-summary in plain words:
+Answer the calling agent with one JSON object per workflow, then a
+summary in plain words. Each JSON object carries the workflow's whole
+input in `input`, exactly as started, not only the settings that differ
+from the defaults.
+
+The summary ends with a table of every workflow's configuration, one row
+per workflow: cloud, service, high availability, vCPU, memory, disk,
+Postgres version, then the workflow's own settings (disruption,
+repetitions and settle for recovery; workload, variables, clients,
+repetitions, warm-up and duration for pgbench; warehouses, virtual users,
+repetitions, warm-up and duration for hammerdb; tool, scale or
+warehouses, client range, max trials, warm-up and duration for
+peakfinder), with its status and main result beside it.
 
 ```json
 {
@@ -238,7 +288,9 @@ summary in plain words:
   "workflow": "RecoveryWorkflow",
   "cloud": "gcp",
   "service": "cloudsql",
-  "settings": {"Disruption": "failover", "Repetitions": 1, "HighAvailability": true},
+  "input": {"Cloud": "gcp", "Provider": "cloudsql",
+            "Request": {"VCPU": 8, "MemoryMiB": 53248, "DiskGiB": 200, "PostgresVersion": "18", "HighAvailability": true},
+            "Disruption": "failover", "Repetitions": 3, "Settle": 30000000000, "Scale": 1},
   "status": "completed",
   "started_at": "2026-12-15T09:00:00Z",
   "ended_at": "2026-12-15T09:28:00Z",
