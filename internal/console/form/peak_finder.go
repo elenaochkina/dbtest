@@ -60,7 +60,7 @@ func openPeakFinderForm(parent Form) Form {
 		s.custom = true
 		steps = append(steps, s)
 	}
-	return openForm("peakfinder", defaultPeakFinder(), steps, func(cfg config) service.Workflow {
+	return openForm("max throughput benchmark", defaultPeakFinder(), steps, func(cfg config) service.Workflow {
 		return service.Workflow{Name: "peakfinder", Cloud: cfg.Cloud, Provider: cfg.Provider,
 			Function: workflows.PeakThroughputWorkflow, Config: cfg}
 	}, parent)

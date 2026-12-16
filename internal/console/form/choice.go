@@ -5,63 +5,77 @@ import (
 	"github.com/elenaochkina/dbtest/internal/service"
 )
 
-// startableWorkflows lists the workflows "start workflow" offers, each with
-// the function that opens its form.
-var startableWorkflows = []struct {
+// menuEntry is one line of a menu and the function that opens it.
+type menuEntry struct {
 	name string
 	open func(parent Form) Form
-}{
+}
+
+// startEntries lists what "start workflow" offers.
+var startEntries = []menuEntry{
 	{"recovery", openRecoveryForm},
-	{"pgbench", openPgbenchForm},
-	{"peakfinder", openPeakFinderForm},
-	{"hammerdb", openHammerDBForm},
+	{"benchmark", openBenchmarkMenu},
 }
 
-// Choose returns the workflow list, the first step of "start workflow".
+// benchmarkEntries lists the kinds of benchmark.
+var benchmarkEntries = []menuEntry{
+	{"single benchmark", openSingleBenchmarkForm},
+	{"max throughput benchmark", openPeakFinderForm},
+}
+
+// Choose returns the first menu of "start workflow".
 func Choose() Form {
-	return workflowChoice{}
+	return menu{title: "START WORKFLOW", entries: startEntries}
 }
 
-// workflowChoice is the first step of "start workflow": the list of workflows.
-type workflowChoice struct {
-	cursor int
+// openBenchmarkMenu returns the menu of benchmark kinds, which returns to parent on Back.
+func openBenchmarkMenu(parent Form) Form {
+	return menu{title: "START WORKFLOW › BENCHMARK", entries: benchmarkEntries, parent: parent}
 }
 
-func (w workflowChoice) Title() string {
-	return "START WORKFLOW"
+// menu is a list of entries to open. The first menu has no parent.
+type menu struct {
+	title   string
+	entries []menuEntry
+	cursor  int
+	parent  Form
 }
 
-func (w workflowChoice) Lines() []string {
+func (m menu) Title() string {
+	return m.title
+}
+
+func (m menu) Lines() []string {
 	var lines []string
-	for index, workflow := range startableWorkflows {
-		lines = append(lines, optionLine(workflow.name, index == w.cursor))
+	for index, entry := range m.entries {
+		lines = append(lines, optionLine(entry.name, index == m.cursor))
 	}
 	return append(lines, theme.KeyHelp("next", "enter", "back", "esc", "menu", "m", "exit", "q"))
 }
 
-func (w workflowChoice) Move(offset int) Form {
-	w.cursor = min(max(0, w.cursor+offset), len(startableWorkflows)-1)
-	return w
+func (m menu) Move(offset int) Form {
+	m.cursor = min(max(0, m.cursor+offset), len(m.entries)-1)
+	return m
 }
 
-func (w workflowChoice) TypeText(string) Form {
-	return w
+func (m menu) TypeText(string) Form {
+	return m
 }
 
-func (w workflowChoice) TakesLetters() bool {
+func (m menu) TakesLetters() bool {
 	return false
 }
 
-func (w workflowChoice) Erase() Form {
-	return w
+func (m menu) Erase() Form {
+	return m
 }
 
-// Next opens the chosen workflow's form, which returns here on Back.
-func (w workflowChoice) Next() (Form, *service.Workflow) {
-	return startableWorkflows[w.cursor].open(w), nil
+// Next opens the chosen entry, which returns here on Back.
+func (m menu) Next() (Form, *service.Workflow) {
+	return m.entries[m.cursor].open(m), nil
 }
 
-// Back closes the form.
-func (w workflowChoice) Back() Form {
-	return nil
+// Back returns the parent menu, or closes the first menu.
+func (m menu) Back() Form {
+	return m.parent
 }

@@ -1,0 +1,17 @@
+{
+  "Cloud": "local",
+  "Provider": "docker",
+  "Request": {
+    "VCPU": 8,
+    "MemoryMiB": 65536,
+    "DiskGiB": 200,
+    "PostgresVersion": "18",
+    "HighAvailability": false
+  },
+  "Warehouses": 32,
+  "VirtualUsers": 16,
+  "Repetitions": 3,
+  "RampUp": 120000000000,
+  "Duration": 300000000000,
+  "BuildTimeout": 3600000000000
+}

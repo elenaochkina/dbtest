@@ -88,8 +88,8 @@ func TestRecoveryFormEscapeGoesBackThenCloses(t *testing.T) {
 		t.Fatalf("step = %q, want high availability", recoveryFormOf(t, current).step)
 	}
 	current, _ = press(current, "esc", "esc", "esc")
-	if _, onList := current.(workflowChoice); !onList {
-		t.Fatalf("form = %v, want the workflow list", current)
+	if _, onList := current.(menu); !onList {
+		t.Fatalf("form = %v, want the start menu", current)
 	}
 	current, _ = press(current, "esc")
 	if current != nil {

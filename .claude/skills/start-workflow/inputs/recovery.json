@@ -1,0 +1,15 @@
+{
+  "Cloud": "local",
+  "Provider": "docker",
+  "Request": {
+    "VCPU": 8,
+    "MemoryMiB": 65536,
+    "DiskGiB": 200,
+    "PostgresVersion": "18",
+    "HighAvailability": false
+  },
+  "Disruption": "crash",
+  "Repetitions": 3,
+  "Settle": 30000000000,
+  "Scale": 1
+}
