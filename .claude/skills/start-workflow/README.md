@@ -35,7 +35,11 @@ Fixed client counts. Default: tpcb-like at scale 200, clients
 - Run pgbench on local docker, scale 10, clients 4,16, 1 minute runs.
 - Run pgbench tpcb_wide on gcp alloydb, clients 32,64,128, use defaults config.
 - Run pgbench on aws rds and aurora with HA, 3 repetitions.
-- Run pgbench workload local/dbos_queue on gcp cloudsql, clients 64,128.
+- Run custom workload "NAME" on gcp cloudsql, clients 64,128.
+
+A custom workload is a folder `benchmark/pgbench/workloads/local/NAME`,
+made with the create-workload skill. It runs only where the bench image
+was built with that folder.
 
 ## Single benchmark, hammerdb
 

@@ -85,6 +85,7 @@ Rules the workflows enforce, so get them right first:
 - A pgbench `Duration` is at least 1 min. `Workload` is `tpcb-like` or a
   folder name under `benchmark/pgbench/workloads` (`tpcb_wide`,
   `local/<name>`); set `WorkloadVariables` to that workload's variables.
+  "Custom workload NAME" in a request means `local/NAME`.
 - Max throughput with pgbench runs only `tpcb-like`, sized by `Scale`.
 - With `Request.HighAvailability` true, pick a service that has it.
 
