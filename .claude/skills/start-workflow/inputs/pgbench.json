@@ -1,0 +1,26 @@
+{
+  "Cloud": "local",
+  "Provider": "docker",
+  "Request": {
+    "VCPU": 8,
+    "MemoryMiB": 65536,
+    "DiskGiB": 200,
+    "PostgresVersion": "18",
+    "HighAvailability": false
+  },
+  "Workload": "tpcb-like",
+  "WorkloadVariables": {
+    "scale": 200
+  },
+  "Clients": [
+    8,
+    32,
+    128,
+    256,
+    512
+  ],
+  "Repetitions": 1,
+  "RampUp": 30000000000,
+  "Duration": 600000000000,
+  "BuildTimeout": 3600000000000
+}

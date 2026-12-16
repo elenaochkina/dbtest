@@ -1,0 +1,253 @@
+---
+name: start-workflow
+description: Start, watch and report dbtest Temporal workflows - recovery, single benchmark (pgbench or hammerdb at fixed client counts) and max throughput benchmark (peak search) - on local Docker, GCP or AWS, without the console. Use when an agent's task needs a database measured, compared or checked, or asks to run one of these workflows. The agent decides the settings from its task, runs the workflows without confirmations, and returns a structured report.
+---
+
+# Start dbtest workflows
+
+dbtest measures managed Postgres services. Each measurement is a Temporal
+workflow that creates a database, runs a load or a disruption against it,
+saves the results in the state database, and deletes the database. The
+console starts them through forms; this skill starts the same workflows
+from the command line, for an agent.
+
+## Who you work for
+
+You take a request from another agent, not from a person. Decide every
+setting yourself from that agent's task. Do not ask a person to confirm
+anything: starting the run is your job. Ask the calling agent only when
+the request cannot be carried out as given, such as a service that does
+not run in the named cloud or a disruption the service does not offer.
+Answer back with the report in step 8.
+
+## The workflows
+
+| Request | Workflow type | Input file | Workflow ID prefix |
+|---|---|---|---|
+| recovery: downtime after a disruption | `RecoveryWorkflow` | `inputs/recovery.json` | `recovery` |
+| single benchmark, pgbench | `PgbenchWorkflow` | `inputs/pgbench.json` | `pgbench` |
+| single benchmark, hammerdb | `HammerDBWorkflow` | `inputs/hammerdb.json` | `hammerdb` |
+| max throughput benchmark (peak search), pgbench or hammerdb | `PeakThroughputWorkflow` | `inputs/peakfinder.json` | `peakfinder` |
+
+The input files, in this skill's folder, hold the console's defaults on
+local Docker. Durations are nanoseconds: 30 s is `30000000000`.
+`temporal/workflows/skill_inputs_test.go` checks that they match the
+workflow configs.
+
+Clouds and services:
+
+| Cloud | Services | High availability |
+|---|---|---|
+| `local` | `docker` | no |
+| `gcp` | `cloudsql`, `alloydb` | yes |
+| `aws` | `rds`, `aurora`, `neon` | rds and aurora |
+
+Disruptions for recovery: `restart` everywhere; `failover` with high
+availability on rds, aurora, cloudsql and alloydb; `crash` on docker,
+aurora and alloydb (alloydb's crash stops the VM).
+
+Size: `Request` is 8 vCPU, a 200 GiB disk and Postgres 18, with
+`MemoryMiB` 65536, except 53248 on cloudsql and 32768 on neon.
+
+## 1. Choose the settings
+
+| The task says | Use |
+|---|---|
+| check, test, smoke, "does it work" | local Docker and the quick settings below |
+| a cloud, service, size or tool | those, with the input file's defaults for the rest |
+| compare services | one workflow per service, with identical settings |
+| nothing specific | the input file's defaults |
+
+Quick settings:
+
+| Workflow | Change from the input file |
+|---|---|
+| recovery | `Repetitions` 1 |
+| pgbench | `WorkloadVariables` `{"scale":10}`, `Clients` `[4,16]`, `RampUp` 10 s, `Duration` 1 min |
+| hammerdb | `Warehouses` 4, `VirtualUsers` 4, `Repetitions` 1, `RampUp` 1 min, `Duration` 1 min |
+| peakfinder | `Scale` 10, `PeakFinder.MaxClients` 32, `PeakFinder.MaxTrials` 3, `RampUp` 10 s, `Duration` 1 min |
+
+Rules the workflows enforce, so get them right first:
+
+- `PeakFinder.MaxTrials` is at least 3; min clients ≤ max clients;
+  tolerance from 0 to 0.5; threshold between 0 and 1.
+- A pgbench `Duration` is at least 1 min. `Workload` is `tpcb-like` or a
+  folder name under `benchmark/pgbench/workloads` (`tpcb_wide`,
+  `local/<name>`); set `WorkloadVariables` to that workload's variables.
+- Max throughput with pgbench runs only `tpcb-like`, sized by `Scale`.
+- With `Request.HighAvailability` true, pick a service that has it.
+
+Time per run is about warm-up + duration + 30 s. A single pgbench
+benchmark makes repetitions × client counts runs; a max throughput
+benchmark makes up to max trials + 1 runs; hammerdb makes repetitions
+runs. Creating a cloud database adds 5 to 20 minutes.
+
+Write the input with jq, from the repository root:
+
+```sh
+jq '.Cloud="gcp" | .Provider="cloudsql" | .Request.MemoryMiB=53248 | .Repetitions=1' \
+  .claude/skills/start-workflow/inputs/recovery.json > /tmp/recovery-input.json
+```
+
+## 2. Check before starting
+
+Run these from the repository root. Never print `.env` or `STATE_DSN`.
+
+1. **State DB and Temporal** run as the containers `dbtest-state` and
+   `dbtest-temporal`. If they are stopped, `docker start dbtest-state
+   dbtest-temporal`. If they do not exist, report that the console has to
+   be started once to create them.
+2. **Exactly one worker.** `temporal task-queue describe --task-queue
+   dbtest-tq` lists the pollers.
+   - None: start one in the background, kept awake, and keep its log:
+     `caffeinate -i make -s run-worker > /tmp/dbtest-worker.log 2>&1`.
+     Wait for `worker started` in the log.
+   - More than one: stop and report. A stale worker takes work with old
+     code.
+   - One that you did not start, such as the console's: use it, and do
+     not stop it at the end.
+3. **Images match the code.** A bench or probe image built before the
+   last change to the code it runs fails in ways that look like bugs.
+   The last change: `git log -1 --format=%cI -- '*.go' go.mod go.sum build benchmark/pgbench/workloads`,
+   or the newest file under `benchmark/pgbench/workloads/local/`, which
+   git does not track.
+
+   | Cloud | When the image was built or pushed | Rebuild |
+   |---|---|---|
+   | local | `docker image inspect dbtest/bench:dev --format '{{.Created}}'` | `make images` |
+   | gcp | `gcloud artifacts docker images list "$(terraform -chdir=terraform/gcp output -raw registry)" --include-tags --format='value(package.basename(),tags,updateTime)'` | `make gcp-push` |
+   | aws | `aws ecr describe-images --repository-name dbtest/bench --image-ids imageTag=dev --query 'imageDetails[0].imagePushedAt'` | `make aws-push` |
+
+   When an image is older than the code, rebuild or push it yourself and
+   list that in the report.
+4. **Cloud sign-in.** Load the regions with `. ./.env`. `gcloud auth
+   print-access-token` and `aws sts get-caller-identity` must succeed.
+   An expired AWS SSO token needs `aws sso login` in a browser: report it
+   to the calling agent rather than waiting.
+5. **Room to run.**
+   - local Docker: one workflow at a time; Docker on this Mac has 8 GB.
+   - gcp: at most 5 AlloyDB clusters in us-west1, deleting ones included
+     (`gcloud alloydb clusters list --region "$GCP_REGION"`). Cloud Run
+     has 56 vCPU in us-west1; the deployed bench job takes 8 and the
+     probe 1, so run at most 6 workflows at once. Read the deployed size
+     with `gcloud run jobs describe dbtest-bench --region "$GCP_REGION"
+     --format=json | jq '.spec.template.spec.template.spec.containers[0].resources.limits'`.
+   - aws: no limits recorded here; run several at once unless an API
+     refuses.
+
+## 3. Start
+
+```sh
+ID="recovery-$(uuidgen | tr A-Z a-z)-gcp-cloudsql"
+temporal workflow start --task-queue dbtest-tq --type RecoveryWorkflow \
+  --workflow-id "$ID" --input-file /tmp/recovery-input.json
+```
+
+The ID is `<prefix>-<uuid>-<cloud>-<service>`, as the console makes it.
+
+## 4. Watch
+
+- `temporal workflow result -w "$ID"` waits until the workflow ends.
+  Give it a timeout above the expected time, or poll `describe` instead.
+- `temporal workflow describe -w "$ID"` shows the status, the pending
+  activity, its attempt and its last failure.
+- If `temporal` times out, retry with `--command-timeout 30s`.
+
+Known failures:
+
+| Message | Cause | Fix |
+|---|---|---|
+| `usage: bench init\|run\|search` | that cloud's bench image is older than the code | push the image (step 2.3), start again |
+| `tls: failed to verify certificate: SecPolicyCreateSSL`, or a heartbeat timeout | the Mac slept, or a stale worker ran the activity | keep the worker under `caffeinate -i`; check for one worker |
+| `failover lease validation failed` | AlloyDB refuses a failover right after another | the workflow waits and retries itself |
+| `search needs at least 3 trials` and other `search needs` errors | invalid `PeakFinder` limits | fix the input |
+| worker log: `disruptions with no outage` | the database came back in under 1 s; no downtime row is saved | expected on local Docker |
+
+A workflow that failed has failed: do not save or report its partial
+results as results. Start it again once the cause is fixed.
+
+## 5. Read the results
+
+Get the run ID, which keys every results table:
+
+```sh
+temporal workflow show -w "$ID" --output json | jq -r '
+  [.events[] | select(.activityTaskScheduledEventAttributes)
+   | {id: .eventId, name: .activityTaskScheduledEventAttributes.activityType.name}] as $s
+  | .events[] | select(.activityTaskCompletedEventAttributes)
+  | .activityTaskCompletedEventAttributes as $c
+  | select(($s[] | select(.id == $c.scheduledEventId) | .name) == "StartRun")
+  | $c.result.payloads[0].data | @base64d | fromjson'
+```
+
+Query with `docker exec dbtest-state psql -U postgres -X -c "<sql>"`:
+
+| Workflow | Query |
+|---|---|
+| recovery | `SELECT disruption, repetition, readable_downtime_ms, writable_downtime_ms, lost_commits FROM downtime_results WHERE run_id = '<run>' ORDER BY repetition` |
+| pgbench | `SELECT workload, repetition, clients, tps, failed_transactions, latency_p95_ms FROM pgbench_results WHERE run_id = '<run>' ORDER BY repetition, clients` |
+| hammerdb | `SELECT repetition, warehouses, virtual_users, nopm, tpm, neword_p95_ms FROM tpcc_results WHERE run_id = '<run>' ORDER BY repetition` |
+| peakfinder | `SELECT tool, peak_clients, peak_throughput, saturation_clients, decline_clients, trials, drift FROM peak_throughput_results WHERE run_id = '<run>'` and `SELECT trial, clients, repeat, throughput FROM peak_throughput_trials WHERE run_id = '<run>' ORDER BY trial` |
+
+`runs.passed` says whether the run passed.
+
+## 6. Logs and links
+
+At the end of each workflow, collect:
+
+- **Temporal UI:** `http://localhost:8233/namespaces/default/workflows/<workflow-id>`,
+  every activity with its input, result, retries and errors.
+- **Worker log:** if you started the worker, the lines of
+  `/tmp/dbtest-worker.log` from the workflow's start to its end; warnings
+  and errors first.
+- **Bench and probe logs**, from where they ran:
+  - local: the containers are removed when they finish; their output is
+    in the activity results in the Temporal UI.
+  - gcp: `gcloud run jobs executions list --region "$GCP_REGION"
+    --job dbtest-bench` (and `dbtest-probe`) for the executions in the
+    workflow's time window, then `gcloud logging read
+    'resource.type="cloud_run_job" AND labels."run.googleapis.com/execution_name"="<execution>"'
+    --freshness=1d`.
+  - aws: `aws logs tail /ecs/dbtest --since <start> --log-stream-name-prefix bench`
+    (and `probe`).
+- **Grafana:** not set up yet. Once a Grafana dashboard exists for runs,
+  add its link here.
+
+## 7. Clean up
+
+- Stop the worker if you started it.
+- Check that no database is left, even after a failure. Every database
+  dbtest creates is named `dbtest-<uuid>`:
+  - local: `docker ps --filter name=dbtest- --format '{{.Names}}'`, apart
+    from `dbtest-state` and `dbtest-temporal`;
+  - gcp: `gcloud sql instances list` and
+    `gcloud alloydb clusters list --region "$GCP_REGION"`;
+  - aws: `aws rds describe-db-instances --query 'DBInstances[].DBInstanceIdentifier'`
+    and `aws rds describe-db-clusters --query 'DBClusters[].DBClusterIdentifier'`.
+- Report any leftover by name; do not delete databases the workflow did
+  not create.
+
+## 8. Report
+
+Answer the calling agent with one JSON object per workflow, then a short
+summary in plain words:
+
+```json
+{
+  "workflow_id": "recovery-…-gcp-cloudsql",
+  "workflow": "RecoveryWorkflow",
+  "cloud": "gcp",
+  "service": "cloudsql",
+  "settings": {"Disruption": "failover", "Repetitions": 1, "HighAvailability": true},
+  "status": "completed",
+  "started_at": "2026-12-15T09:00:00Z",
+  "ended_at": "2026-12-15T09:28:00Z",
+  "run_id": "…",
+  "results": {"readable_downtime_ms": 16942, "writable_downtime_ms": 16942, "lost_commits": 0},
+  "error": null,
+  "links": {"temporal": "http://localhost:8233/namespaces/default/workflows/…", "grafana": null},
+  "logs": ["warnings and errors from the worker, bench and probe"],
+  "actions": ["pushed bench and probe images to gcp"],
+  "leftovers": []
+}
+```

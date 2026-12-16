@@ -1,0 +1,25 @@
+{
+  "Cloud": "local",
+  "Provider": "docker",
+  "Request": {
+    "VCPU": 8,
+    "MemoryMiB": 65536,
+    "DiskGiB": 200,
+    "PostgresVersion": "18",
+    "HighAvailability": false
+  },
+  "BenchmarkTool": "pgbench",
+  "Warehouses": 32,
+  "Scale": 200,
+  "RampUp": 30000000000,
+  "Duration": 600000000000,
+  "PeakFinder": {
+    "MinClients": 1,
+    "MaxClients": 512,
+    "Resolution": 4,
+    "MaxTrials": 16,
+    "Tolerance": 0.03,
+    "Threshold": 0.95
+  },
+  "BuildTimeout": 3600000000000
+}
