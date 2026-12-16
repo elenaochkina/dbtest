@@ -23,15 +23,13 @@ Answer back with the report in step 9.
 
 | Request | Workflow type | Input file | Workflow ID prefix |
 |---|---|---|---|
-| recovery: downtime after a disruption | `RecoveryWorkflow` | `inputs/recovery.json` | `recovery` |
-| single benchmark, pgbench | `PgbenchWorkflow` | `inputs/pgbench.json` | `pgbench` |
-| single benchmark, hammerdb | `HammerDBWorkflow` | `inputs/hammerdb.json` | `hammerdb` |
-| max throughput benchmark (peak search), pgbench or hammerdb | `PeakThroughputWorkflow` | `inputs/peakfinder.json` | `peakfinder` |
+| recovery: downtime after a disruption | `RecoveryWorkflow` | `temporal/workflows/defaults/recovery.json` | `recovery` |
+| single benchmark, pgbench | `PgbenchWorkflow` | `temporal/workflows/defaults/pgbench.json` | `pgbench` |
+| single benchmark, hammerdb | `HammerDBWorkflow` | `temporal/workflows/defaults/hammerdb.json` | `hammerdb` |
+| max throughput benchmark (peak search), pgbench or hammerdb | `PeakThroughputWorkflow` | `temporal/workflows/defaults/peakfinder.json` | `peakfinder` |
 
-The input files, in this skill's folder, hold the console's defaults on
-local Docker. Durations are nanoseconds: 30 s is `30000000000`.
-`temporal/workflows/skill_inputs_test.go` checks that they match the
-workflow configs.
+The input files hold the defaults on local Docker. The console's forms
+start from the same files. Durations are nanoseconds: 30 s is `30000000000`.
 
 Clouds and services:
 
@@ -98,7 +96,7 @@ Write the input with jq, from the repository root:
 
 ```sh
 jq '.Cloud="gcp" | .Provider="cloudsql" | .Request.MemoryMiB=53248 | .Repetitions=1' \
-  .claude/skills/start-workflow/inputs/recovery.json > /tmp/recovery-input.json
+  temporal/workflows/defaults/recovery.json > /tmp/recovery-input.json
 ```
 
 ## 2. Check before starting

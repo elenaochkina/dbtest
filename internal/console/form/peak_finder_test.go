@@ -36,8 +36,8 @@ func TestPeakFinderFormStartsDefaults(t *testing.T) {
 	// warm-up, duration, build timeout, size, confirm
 	started, _ := startPeakFinderWithKeys(t, "enter", "enter", "enter", "enter", "enter", "enter",
 		"enter", "enter", "enter", "enter", "enter", "enter")
-	if len(started) != 1 || !reflect.DeepEqual(started[0], defaultPeakFinder()) {
-		t.Fatalf("started %+v, want %+v", started, defaultPeakFinder())
+	if len(started) != 1 || !reflect.DeepEqual(started[0], workflows.DefaultPeakThroughputConfig()) {
+		t.Fatalf("started %+v, want %+v", started, workflows.DefaultPeakThroughputConfig())
 	}
 }
 
@@ -69,7 +69,7 @@ func TestPeakFinderFormCustomizesLimits(t *testing.T) {
 		"enter", // threshold
 		"enter", // confirm
 	)
-	want := defaultPeakFinder()
+	want := workflows.DefaultPeakThroughputConfig()
 	want.PeakFinder.Resolution, want.PeakFinder.Tolerance = 8, 0.05
 	if len(started) != 1 || !reflect.DeepEqual(started[0], want) {
 		t.Fatalf("started %+v, want %+v", started, want)

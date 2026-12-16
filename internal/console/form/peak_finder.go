@@ -3,28 +3,9 @@ package form
 import (
 	"time"
 
-	"github.com/elenaochkina/dbtest/benchmark/peakfinder"
 	"github.com/elenaochkina/dbtest/internal/service"
-	"github.com/elenaochkina/dbtest/provider"
 	"github.com/elenaochkina/dbtest/temporal/workflows"
 )
-
-// defaultPeakFinder returns the peak throughput workflow input the form starts from.
-func defaultPeakFinder() workflows.PeakThroughputWorkflowConfig {
-	return workflows.PeakThroughputWorkflowConfig{
-		Cloud:         provider.Local,
-		Provider:      provider.Docker,
-		Request:       defaultRequest(provider.Docker),
-		BenchmarkTool: "pgbench",
-		Warehouses:    32,
-		Scale:         200,
-		RampUp:        30 * time.Second,
-		Duration:      10 * time.Minute,
-		PeakFinder: peakfinder.Config{MinClients: 1, MaxClients: 512, Resolution: 4, MaxTrials: 16,
-			Tolerance: 0.03, Threshold: 0.95},
-		BuildTimeout: time.Hour,
-	}
-}
 
 // openPeakFinderForm returns the peak finder form on its first step, filled with the peak finder defaults.
 func openPeakFinderForm(parent Form) Form {
@@ -60,7 +41,7 @@ func openPeakFinderForm(parent Form) Form {
 		s.custom = true
 		steps = append(steps, s)
 	}
-	return openForm("max throughput benchmark", defaultPeakFinder(), steps, func(cfg config) service.Workflow {
+	return openForm("max throughput benchmark", workflows.DefaultPeakThroughputConfig(), steps, func(cfg config) service.Workflow {
 		return service.Workflow{Name: "peakfinder", Cloud: cfg.Cloud, Provider: cfg.Provider,
 			Function: workflows.PeakThroughputWorkflow, Config: cfg}
 	}, parent)
