@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/elenaochkina/dbtest/probe"
@@ -12,6 +13,7 @@ import (
 	"github.com/elenaochkina/dbtest/telemetry"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.temporal.io/sdk/activity"
 )
 
 // StartRunInput opens a runs row recording this benchmark execution.
@@ -98,8 +100,12 @@ func (a *StateDBActivities) EndRun(ctx context.Context, input EndRunInput) error
 	return run.End(ctx, input.Passed)
 }
 
-// SaveTPCCResult writes one measured run.
+// SaveTPCCResult writes one measured run and sets its NOPM metric.
 func (a *StateDBActivities) SaveTPCCResult(ctx context.Context, input SaveTPCCInput) error {
+	if a.tel != nil {
+		a.tel.Metrics.HammerDBRunNOPM.WithLabelValues(activity.GetInfo(ctx).WorkflowExecution.ID,
+			strconv.Itoa(input.Repetition)).Set(input.Run.Metrics["nopm"])
+	}
 	row := tpccRow(input.Bench, input.Build, input.Run.Metrics)
 	row.Provider = string(input.Provider)
 	row.HighAvailability = input.HighAvailability
@@ -108,9 +114,13 @@ func (a *StateDBActivities) SaveTPCCResult(ctx context.Context, input SaveTPCCIn
 	return state.SaveTPCCResult(ctx, a.statePool, input.RunID, row)
 }
 
-// SavePgbenchResult writes one measured pgbench run.
+// SavePgbenchResult writes one measured pgbench run and sets its TPS metric.
 func (a *StateDBActivities) SavePgbenchResult(ctx context.Context, input SavePgbenchInput) error {
 	metrics := input.Run.Metrics
+	if a.tel != nil {
+		a.tel.Metrics.PgbenchRunTPS.WithLabelValues(activity.GetInfo(ctx).WorkflowExecution.ID,
+			strconv.Itoa(input.Repetition), strconv.Itoa(input.Bench.Clients)).Set(metrics["tps"])
+	}
 	return state.SavePgbenchResult(ctx, a.statePool, input.RunID, state.PgbenchRow{
 		Provider:           string(input.Provider),
 		HighAvailability:   input.HighAvailability,

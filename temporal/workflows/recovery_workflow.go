@@ -212,6 +212,11 @@ func RecoveryWorkflow(ctx workflow.Context, cfg RecoveryWorkflowConfig) (err err
 		if err = workflow.Sleep(ctx, cfg.Settle); err != nil {
 			return err
 		}
+		_ = workflow.ExecuteActivity(ctx, harn.PublishOutages, activities.ContainerInput{
+			Cloud:  cfg.Cloud,
+			Runner: runner.Name,
+			Handle: probeHandle,
+		}).Get(ctx, nil)
 	}
 
 	// Stopped here rather than in a defer: the result feeds SaveDowntimeResults,

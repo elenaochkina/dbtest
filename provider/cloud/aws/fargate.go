@@ -297,23 +297,15 @@ func (r *fargateRunner) describeTask(ctx context.Context, arn string) (*ecstypes
 // collect returns the task's output.
 // Poll until the event count settles.
 func (r *fargateRunner) collect(ctx context.Context, task *ecstypes.Task) ([]byte, error) {
-	_, prefix, err := r.describeContainer(ctx, awssdk.ToString(task.TaskDefinitionArn))
+	stream, err := r.streamName(ctx, task)
 	if err != nil {
 		return nil, err
 	}
-	if len(task.Containers) == 0 {
-		return nil, fmt.Errorf("task %s has no container", awssdk.ToString(task.TaskArn))
-	}
-	stream := strings.Join([]string{
-		prefix,
-		awssdk.ToString(task.Containers[0].Name),
-		taskID(awssdk.ToString(task.TaskArn)),
-	}, "/")
 
 	var last []byte
 	stable := 0
 	for {
-		out, err := r.readStream(ctx, stream)
+		out, err := r.readStream(ctx, stream, time.Time{})
 		if err != nil {
 			if !isMissing(err) {
 				return nil, err
@@ -339,7 +331,47 @@ func (r *fargateRunner) collect(ctx context.Context, task *ecstypes.Task) ([]byt
 	}
 }
 
-func (r *fargateRunner) readStream(ctx context.Context, stream string) ([]byte, error) {
+// Output returns the task's log events since the given time, none before
+// the first lands.
+func (r *fargateRunner) Output(ctx context.Context, h harness.Handle, since time.Time) ([]byte, error) {
+	task, err := r.describeTask(ctx, h.ID)
+	if err != nil {
+		return nil, err
+	}
+	stream, err := r.streamName(ctx, task)
+	if err != nil {
+		return nil, err
+	}
+	out, err := r.readStream(ctx, stream, since)
+	if isMissing(err) {
+		return nil, nil
+	}
+	return out, err
+}
+
+// streamName returns the CloudWatch log stream of the task's container.
+func (r *fargateRunner) streamName(ctx context.Context, task *ecstypes.Task) (string, error) {
+	_, prefix, err := r.describeContainer(ctx, awssdk.ToString(task.TaskDefinitionArn))
+	if err != nil {
+		return "", err
+	}
+	if len(task.Containers) == 0 {
+		return "", fmt.Errorf("task %s has no container", awssdk.ToString(task.TaskArn))
+	}
+	return strings.Join([]string{
+		prefix,
+		awssdk.ToString(task.Containers[0].Name),
+		taskID(awssdk.ToString(task.TaskArn)),
+	}, "/"), nil
+}
+
+// readStream returns the stream's events since the given time, or all for
+// the zero time, one line per event.
+func (r *fargateRunner) readStream(ctx context.Context, stream string, since time.Time) ([]byte, error) {
+	var start *int64
+	if !since.IsZero() {
+		start = awssdk.Int64(since.UnixMilli())
+	}
 	var (
 		buf   strings.Builder
 		token *string
@@ -349,6 +381,7 @@ func (r *fargateRunner) readStream(ctx context.Context, stream string) ([]byte, 
 			LogGroupName:  awssdk.String(r.cfg.logGroup),
 			LogStreamName: awssdk.String(stream),
 			StartFromHead: awssdk.Bool(true),
+			StartTime:     start,
 			NextToken:     token,
 		})
 		if err != nil {

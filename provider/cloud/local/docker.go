@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/containerd/errdefs"
@@ -109,7 +110,7 @@ func (r *dockerRunner) Stop(ctx context.Context, h harness.Handle) ([]byte, erro
 	// ctx expiring.
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	out, collectErr := r.collect(cctx, h.ID)
+	out, collectErr := r.collect(cctx, h.ID, time.Time{})
 	removeErr := r.remove(cctx, h.ID)
 
 	switch {
@@ -195,12 +196,19 @@ func (r *dockerRunner) wait(ctx context.Context, id string) (int, error) {
 	}
 }
 
-// collect returns stdout and stderr interleaved in the order they were written.
-func (r *dockerRunner) collect(ctx context.Context, id string) ([]byte, error) {
-	rc, err := r.client.ContainerLogs(ctx, id, container.LogsOptions{
-		ShowStdout: true,
-		ShowStderr: true,
-	})
+// Output returns what the container has printed since the given time.
+func (r *dockerRunner) Output(ctx context.Context, h harness.Handle, since time.Time) ([]byte, error) {
+	return r.collect(ctx, h.ID, since)
+}
+
+// collect returns stdout and stderr interleaved in the order they were
+// written, since the given time or all for the zero time.
+func (r *dockerRunner) collect(ctx context.Context, id string, since time.Time) ([]byte, error) {
+	options := container.LogsOptions{ShowStdout: true, ShowStderr: true}
+	if !since.IsZero() {
+		options.Since = strconv.FormatInt(since.Unix(), 10)
+	}
+	rc, err := r.client.ContainerLogs(ctx, id, options)
 	if err != nil {
 		// A container that is gone printed nothing this call can still read.
 		if errdefs.IsNotFound(err) {

@@ -186,7 +186,9 @@ func runBench(ctx workflow.Context, harn *activities.HarnessActivities, input ac
 	if err := workflow.ExecuteActivity(startCtx, harn.StartBench, input).Get(ctx, &handle); err != nil {
 		return activities.BenchResult{}, err
 	}
-	container := activities.ContainerInput{Cloud: input.Cloud, Runner: input.Runner, Handle: handle}
+	container := activities.ContainerInput{Cloud: input.Cloud, Runner: input.Runner, Handle: handle,
+		Progress: input.Workload == "pgbench" && !input.Init && input.PeakFinder == nil,
+		Trials:   input.PeakFinder != nil}
 
 	waitCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		StartToCloseTimeout: timeout,

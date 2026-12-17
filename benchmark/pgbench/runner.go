@@ -1,10 +1,12 @@
 package pgbench
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -16,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/elenaochkina/dbtest/benchmark"
 	"github.com/elenaochkina/dbtest/telemetry"
 	"github.com/jackc/pgx/v5"
 )
@@ -98,7 +101,13 @@ func Run(ctx context.Context, dsn string, cfg Config, tel *telemetry.Telemetry) 
 		"--no-vacuum",
 	}
 	args = append(args, cfg.Workload.arguments(dir)...)
-	out, err := exec.CommandContext(ctx, "pgbench", append(args, dsn)...).CombinedOutput()
+	var output bytes.Buffer
+	writer := io.MultiWriter(&output, benchmark.NewProgress(progressRe))
+	cmd := exec.CommandContext(ctx, "pgbench", append(args, dsn)...)
+	cmd.Stdout = writer
+	cmd.Stderr = writer
+	err = cmd.Run()
+	out := output.Bytes()
 	if err != nil {
 		return Result{}, fmt.Errorf("pgbench run: %w\n%s", err, out)
 	}

@@ -24,6 +24,37 @@ func TestParseBench(t *testing.T) {
 	}
 }
 
+func TestParseTrials(t *testing.T) {
+	out := []byte(`time=... level=INFO msg="pgbench started"
+{"workload":"tpcb-like","phase":"trial","clients":8,"metrics":{"tps":5120.5},"elapsed_s":70}
+{"workload":"tpcb-like","phase":"trial","clients":32,"metrics":{"tps":8392},"elapsed_s":140}
+{"workload":"tpcb-like","phase":"find-peak","metrics":{"peak_clients":32},"trials":[],"elapsed_s":150}
+`)
+	trials := parseTrials(out)
+	if len(trials) != 2 || trials[0].Clients != 8 || trials[1].Metrics["tps"] != 8392 {
+		t.Errorf("trials = %+v", trials)
+	}
+}
+
+func TestLastProgress(t *testing.T) {
+	out := []byte("progress: 5.0 s, 1200.5 tps, lat 3.1 ms stddev 1.0, 0 failed\nprogress: 10.0 s, 1350.0 tps, lat 2.9 ms stddev 0.8, 0 failed\n")
+	if tps, found := lastProgress(out); !found || tps != 1350 {
+		t.Errorf("lastProgress = %v %v, want 1350", tps, found)
+	}
+	if _, found := lastProgress([]byte("no progress")); found {
+		t.Error("lastProgress found progress in output without any")
+	}
+}
+
+func TestParseOutages(t *testing.T) {
+	out := []byte(`2026/12/16 06:09:28 INFO outage ended down_ms=750.5 failures=3 lost_commits=0 observed=1
+2026/12/16 06:10:40 INFO outage ended down_ms=12000 failures=40 lost_commits=0 observed=2
+`)
+	if downtimes := parseOutages(out); !slices.Equal(downtimes, []float64{750.5, 12000}) {
+		t.Errorf("downtimes = %v", downtimes)
+	}
+}
+
 func TestBenchSpec(t *testing.T) {
 	spec := benchSpec(BenchContainerInput{
 		DSN:      "postgres://db",

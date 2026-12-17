@@ -4,6 +4,7 @@ package harness
 import (
 	"bytes"
 	"context"
+	"time"
 )
 
 type Spec struct {
@@ -40,6 +41,11 @@ type Runner interface {
 	// Find returns the container launched with spec.Key, running or exited, and
 	// whether there is one.
 	Find(ctx context.Context, spec Spec) (Handle, bool, error)
+
+	// Output returns what the container has printed since the given time,
+	// or all of it for the zero time, stdout and stderr mixed, while it runs
+	// or after it ends.
+	Output(ctx context.Context, h Handle, since time.Time) ([]byte, error)
 
 	// Exited reports whether the container has ended. A container the runner no
 	// longer knows has ended.
