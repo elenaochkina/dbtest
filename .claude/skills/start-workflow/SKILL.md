@@ -263,7 +263,8 @@ At the end of each workflow, collect:
 
 ## 8. Clean up
 
-- Stop the console if you started it: run-console step 5.
+- Stop the console if you started it and no workflow is running, anyone's:
+  run-console step 5.
 - Check that no database is left, even after a failure. Every database
   dbtest creates is named `dbtest-<uuid>`:
   - local: `docker ps --filter name=dbtest- --format '{{.Names}}'`, apart

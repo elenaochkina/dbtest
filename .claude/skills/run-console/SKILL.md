@@ -83,7 +83,16 @@ Find the console's process ID with `pgrep -f 'exe/dbtest$'`, then:
 
 ## 5. Stop it
 
-Only a console you started, after its workflows end:
+Only a console you started, and only when no workflow is running, yours
+or anyone's: its worker runs every workflow on this machine, also those
+other agents and consoles started.
+
+```sh
+temporal workflow list --address 127.0.0.1:7233 --query 'ExecutionStatus="Running"'
+```
+
+Anything listed: leave the console running and say so in your report.
+Nothing listed:
 
 ```sh
 screen -S dbtest-console -p 0 -X stuff q
