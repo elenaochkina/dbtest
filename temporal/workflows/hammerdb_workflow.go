@@ -38,7 +38,7 @@ func HammerDBWorkflow(ctx workflow.Context, cfg HammerDBWorkflowConfig) error {
 		runs *activities.StateDBActivities
 		harn *activities.HarnessActivities
 	)
-	return withDatabase(ctx, "hammerdb", cfg.Cloud, cfg.Provider, cfg.Request, func(db database) error {
+	return withDatabase(ctx, "hammerdb", cfg.Cloud, cfg.Provider, cfg.Request, cfg.Repetitions, func(db database) error {
 		bench := activities.BenchContainerInput{
 			Cloud:      cfg.Cloud,
 			Runner:     db.runner.Name,
@@ -91,9 +91,11 @@ type database struct {
 
 // withDatabase opens a run, provisions a database for it and waits until the
 // database answers, then calls body. It deprovisions the database and closes
-// the run afterwards, also when a step or body fails.
+// the run afterwards, also when a step or body fails, recording the
+// database's region, instance class and phase times. repetitions is 0 for a
+// run without repetitions.
 func withDatabase(ctx workflow.Context, scenario string, cloud provider.CloudName, service provider.DBServiceName,
-	request provider.ProvisionRequest, body func(database) error) (err error) {
+	request provider.ProvisionRequest, repetitions int, body func(database) error) (err error) {
 	var (
 		runs *activities.StateDBActivities
 		prov *activities.ProviderActivities
@@ -117,19 +119,20 @@ func withDatabase(ctx workflow.Context, scenario string, cloud provider.CloudNam
 
 	var runID uuid.UUID
 	if err = workflow.ExecuteActivity(ctx, runs.StartRun, activities.StartRunInput{
-		Scenario: scenario,
-		Cloud:    cloud,
-		Provider: service,
+		Scenario:    scenario,
+		Cloud:       cloud,
+		Provider:    service,
+		Request:     request,
+		Repetitions: repetitions,
 	}).Get(ctx, &runID); err != nil {
 		return err
 	}
+	end := activities.EndRunInput{RunID: runID}
 	defer func() {
 		dctx, _ := workflow.NewDisconnectedContext(ctx)
 		dctx = workflow.WithActivityOptions(dctx, defaultActivityOptions)
-		_ = workflow.ExecuteActivity(dctx, runs.EndRun, activities.EndRunInput{
-			RunID:  runID,
-			Passed: err == nil,
-		}).Get(dctx, nil)
+		end.Passed = err == nil
+		_ = workflow.ExecuteActivity(dctx, runs.EndRun, end).Get(dctx, nil)
 	}()
 
 	var password string
@@ -143,16 +146,21 @@ func withDatabase(ctx workflow.Context, scenario string, cloud provider.CloudNam
 	defer func() {
 		dctx, _ := workflow.NewDisconnectedContext(ctx)
 		dctx = workflow.WithActivityOptions(dctx, defaultActivityOptions)
-		if derr := workflow.ExecuteActivity(dctx, prov.Deprovision, activities.DeprovisionInput{
+		end.DeleteStartedAt = workflow.Now(dctx)
+		derr := workflow.ExecuteActivity(dctx, prov.Deprovision, activities.DeprovisionInput{
 			Cloud:     cloud,
 			Provider:  service,
 			ClusterID: clusterID,
-		}).Get(dctx, nil); derr != nil && err == nil {
+		}).Get(dctx, nil)
+		if derr == nil {
+			end.DeletedAt = workflow.Now(dctx)
+		} else if err == nil {
 			err = derr
 		}
 	}()
 
 	var cluster provider.ClusterInfo
+	end.ProvisionStartedAt = workflow.Now(ctx)
 	if err = workflow.ExecuteActivity(ctx, prov.Provision, activities.ProvisionInput{
 		Cloud:    cloud,
 		Provider: service,
@@ -162,6 +170,8 @@ func withDatabase(ctx workflow.Context, scenario string, cloud provider.CloudNam
 	}).Get(ctx, &cluster); err != nil {
 		return err
 	}
+	end.Region = cluster.Region
+	end.InstanceClass = cluster.InstanceClass
 
 	if err = workflow.ExecuteActivity(ctx, prov.WaitForReady, activities.WaitForReadyInput{
 		Cloud:    cloud,
@@ -170,6 +180,7 @@ func withDatabase(ctx workflow.Context, scenario string, cloud provider.CloudNam
 	}).Get(ctx, nil); err != nil {
 		return err
 	}
+	end.ReadyAt = workflow.Now(ctx)
 
 	err = body(database{runID: runID, runner: runner, cluster: cluster})
 	return err
@@ -186,7 +197,9 @@ func runBench(ctx workflow.Context, harn *activities.HarnessActivities, input ac
 	if err := workflow.ExecuteActivity(startCtx, harn.StartBench, input).Get(ctx, &handle); err != nil {
 		return activities.BenchResult{}, err
 	}
-	container := activities.ContainerInput{Cloud: input.Cloud, Runner: input.Runner, Handle: handle}
+	container := activities.ContainerInput{Cloud: input.Cloud, Runner: input.Runner, Handle: handle,
+		Progress: input.Workload == "pgbench" && !input.Init && input.PeakFinder == nil,
+		Trials:   input.PeakFinder != nil}
 
 	waitCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		StartToCloseTimeout: timeout,

@@ -1,0 +1,583 @@
+{
+  "uid": "pgbench-summary",
+  "title": "pgbench summary",
+  "tags": [
+    "dbtest",
+    "summary"
+  ],
+  "time": {
+    "from": "now-90d",
+    "to": "now"
+  },
+  "schemaVersion": 41,
+  "templating": {
+    "list": [
+      {
+        "name": "cloud",
+        "label": "cloud",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "state-db"
+        },
+        "query": "SELECT DISTINCT cloud FROM runs r WHERE r.scenario = 'pgbench' ORDER BY 1",
+        "definition": "SELECT DISTINCT cloud FROM runs r WHERE r.scenario = 'pgbench' ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "service",
+        "label": "service",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "state-db"
+        },
+        "query": "SELECT DISTINCT provider FROM runs r WHERE r.scenario = 'pgbench' AND cloud IN ($cloud) ORDER BY 1",
+        "definition": "SELECT DISTINCT provider FROM runs r WHERE r.scenario = 'pgbench' AND cloud IN ($cloud) ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "workload",
+        "label": "workload",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "state-db"
+        },
+        "query": "SELECT DISTINCT workload FROM pgbench_results ORDER BY 1",
+        "definition": "SELECT DISTINCT workload FROM pgbench_results ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "ha",
+        "label": "HA",
+        "type": "custom",
+        "query": "true,false",
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [
+          {
+            "text": "All",
+            "value": "$__all",
+            "selected": true
+          },
+          {
+            "text": "true",
+            "value": "true",
+            "selected": false
+          },
+          {
+            "text": "false",
+            "value": "false",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Runs",
+      "description": "Passed pgbench runs that match the filters.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(DISTINCT r.id) AS runs\nFROM runs r JOIN pgbench_results p ON p.run_id = r.id\nWHERE r.scenario = 'pgbench' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND r.high_availability::text IN ($ha)\n  AND p.workload IN ($workload)"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Measurements",
+      "description": "One per repetition and client count.",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS measurements\nFROM runs r JOIN pgbench_results p ON p.run_id = r.id\nWHERE r.scenario = 'pgbench' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND r.high_availability::text IN ($ha)\n  AND p.workload IN ($workload)"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Failed transactions",
+      "description": "Transactions pgbench reported as failed. Anything above 0 is red.",
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT coalesce(sum(p.failed_transactions), 0) AS failed\nFROM runs r JOIN pgbench_results p ON p.run_id = r.id\nWHERE r.scenario = 'pgbench' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND r.high_availability::text IN ($ha)\n  AND p.workload IN ($workload)"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "barchart",
+      "title": "Median TPS by service and client count",
+      "description": "Median TPS across repetitions; one bar per client count.",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT r.provider || CASE WHEN r.high_availability THEN ' HA' ELSE '' END || ' ' || p.workload AS service,\n       p.clients,\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY p.tps) AS tps\nFROM runs r JOIN pgbench_results p ON p.run_id = r.id\nWHERE r.scenario = 'pgbench' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND r.high_availability::text IN ($ha)\n  AND p.workload IN ($workload)\nGROUP BY 1, 2\nORDER BY 1, 2"
+        }
+      ],
+      "options": {
+        "xField": "service",
+        "showValue": "auto",
+        "groupWidth": 0.7,
+        "barWidth": 0.9,
+        "xTickLabelRotation": -30,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "rowField": "service",
+            "columnField": "clients",
+            "valueField": "tps"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "service\\clients": "service"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "barchart",
+      "title": "TPS per repetition",
+      "description": "Each repetition's TPS, to see how steady a service is.",
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT to_char(r.started_at, 'MM-DD HH24:MI') || ' ' || r.provider || CASE WHEN r.high_availability THEN ' HA' ELSE '' END || ' ' || p.clients || ' clients' AS run,\n       p.repetition,\n       p.tps\nFROM runs r JOIN pgbench_results p ON p.run_id = r.id\nWHERE r.scenario = 'pgbench' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND r.high_availability::text IN ($ha)\n  AND p.workload IN ($workload)\nORDER BY r.started_at, p.clients, p.repetition"
+        }
+      ],
+      "options": {
+        "xField": "run",
+        "showValue": "auto",
+        "groupWidth": 0.7,
+        "barWidth": 0.9,
+        "xTickLabelRotation": -30,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "rowField": "run",
+            "columnField": "repetition",
+            "valueField": "tps"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "run\\repetition": "run"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "barchart",
+      "title": "Time to create and delete (minutes)",
+      "description": "Average minutes from provisioning start until the database answers, and from delete start until it is gone.",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT r.provider || CASE WHEN r.high_availability THEN ' HA' ELSE '' END AS service,\n       avg(extract(epoch FROM r.ready_at - r.provision_started_at)) / 60 AS \"create\",\n       avg(extract(epoch FROM r.deleted_at - r.delete_started_at)) / 60 AS \"delete\"\nFROM runs r\nWHERE r.scenario = 'pgbench' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND r.high_availability::text IN ($ha)\nGROUP BY 1\nORDER BY 1"
+        }
+      ],
+      "options": {
+        "xField": "service",
+        "showValue": "auto",
+        "groupWidth": 0.7,
+        "barWidth": 0.9,
+        "xTickLabelRotation": -30,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "decimals": 1
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "Runs",
+      "description": "One row per passed pgbench run.",
+      "gridPos": {
+        "x": 0,
+        "y": 33,
+        "w": 24,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT r.started_at AS \"started\",\n       r.workflow_id AS \"workflow\",\n       r.cloud, r.provider AS \"service\", r.region,\n       r.instance_class AS \"instance class\",\n       r.vcpu AS \"vCPU\",\n       r.memory_mib / 1024.0 AS \"memory (GB)\",\n       r.disk_gib AS \"disk (GB)\",\n       r.postgres_version AS \"postgres\",\n       r.high_availability AS \"HA\",\n       min(p.workload) AS \"workload\",\n       r.repetitions,\n       array_to_string(array_agg(DISTINCT p.clients ORDER BY p.clients), ', ') AS \"clients\",\n       max(p.tps) AS \"max TPS\",\n       sum(p.failed_transactions) AS \"failed transactions\",\n       extract(epoch FROM r.ready_at - r.provision_started_at) / 60 AS \"create (min)\",\n       extract(epoch FROM r.deleted_at - r.delete_started_at) / 60 AS \"delete (min)\"\nFROM runs r JOIN pgbench_results p ON p.run_id = r.id\nWHERE r.scenario = 'pgbench' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND r.high_availability::text IN ($ha)\n  AND p.workload IN ($workload)\nGROUP BY r.id\nORDER BY r.started_at DESC"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "repetitions"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "disk (GB)"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "max TPS"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "failed transactions"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -64,19 +64,20 @@ func RecoveryWorkflow(ctx workflow.Context, cfg RecoveryWorkflowConfig) (err err
 
 	var runID uuid.UUID
 	if err = workflow.ExecuteActivity(ctx, runs.StartRun, activities.StartRunInput{
-		Scenario: "recovery",
-		Cloud:    cfg.Cloud,
-		Provider: cfg.Provider,
+		Scenario:    "recovery",
+		Cloud:       cfg.Cloud,
+		Provider:    cfg.Provider,
+		Request:     cfg.Request,
+		Repetitions: cfg.Repetitions,
 	}).Get(ctx, &runID); err != nil {
 		return err
 	}
+	end := activities.EndRunInput{RunID: runID}
 	defer func() {
 		dctx, _ := workflow.NewDisconnectedContext(ctx)
 		dctx = workflow.WithActivityOptions(dctx, defaultActivityOptions)
-		_ = workflow.ExecuteActivity(dctx, runs.EndRun, activities.EndRunInput{
-			RunID:  runID,
-			Passed: err == nil,
-		}).Get(dctx, nil)
+		end.Passed = err == nil
+		_ = workflow.ExecuteActivity(dctx, runs.EndRun, end).Get(dctx, nil)
 	}()
 
 	var password string
@@ -92,16 +93,21 @@ func RecoveryWorkflow(ctx workflow.Context, cfg RecoveryWorkflowConfig) (err err
 	defer func() {
 		dctx, _ := workflow.NewDisconnectedContext(ctx)
 		dctx = workflow.WithActivityOptions(dctx, defaultActivityOptions)
-		if derr := workflow.ExecuteActivity(dctx, prov.Deprovision, activities.DeprovisionInput{
+		end.DeleteStartedAt = workflow.Now(dctx)
+		derr := workflow.ExecuteActivity(dctx, prov.Deprovision, activities.DeprovisionInput{
 			Cloud:     cfg.Cloud,
 			Provider:  cfg.Provider,
 			ClusterID: clusterID,
-		}).Get(dctx, nil); derr != nil && err == nil {
+		}).Get(dctx, nil)
+		if derr == nil {
+			end.DeletedAt = workflow.Now(dctx)
+		} else if err == nil {
 			err = derr
 		}
 	}()
 
 	var cluster provider.ClusterInfo
+	end.ProvisionStartedAt = workflow.Now(ctx)
 	if err = workflow.ExecuteActivity(ctx, prov.Provision, activities.ProvisionInput{
 		Cloud:    cfg.Cloud,
 		Provider: cfg.Provider,
@@ -111,6 +117,8 @@ func RecoveryWorkflow(ctx workflow.Context, cfg RecoveryWorkflowConfig) (err err
 	}).Get(ctx, &cluster); err != nil {
 		return err
 	}
+	end.Region = cluster.Region
+	end.InstanceClass = cluster.InstanceClass
 
 	if err = workflow.ExecuteActivity(ctx, prov.WaitForReady, activities.WaitForReadyInput{
 		Cloud:    cfg.Cloud,
@@ -119,6 +127,7 @@ func RecoveryWorkflow(ctx workflow.Context, cfg RecoveryWorkflowConfig) (err err
 	}).Get(ctx, nil); err != nil {
 		return err
 	}
+	end.ReadyAt = workflow.Now(ctx)
 
 	// Seeding finishes before the prober starts
 	if err = workflow.ExecuteActivity(ctx, harn.InitializeBenchContainer, activities.BenchContainerInput{
@@ -212,6 +221,11 @@ func RecoveryWorkflow(ctx workflow.Context, cfg RecoveryWorkflowConfig) (err err
 		if err = workflow.Sleep(ctx, cfg.Settle); err != nil {
 			return err
 		}
+		_ = workflow.ExecuteActivity(ctx, harn.PublishOutages, activities.ContainerInput{
+			Cloud:  cfg.Cloud,
+			Runner: runner.Name,
+			Handle: probeHandle,
+		}).Get(ctx, nil)
 	}
 
 	// Stopped here rather than in a defer: the result feeds SaveDowntimeResults,

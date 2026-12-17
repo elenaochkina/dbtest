@@ -190,6 +190,8 @@ func (p *rdsservice) Provision(ctx context.Context, req provider.ProvisionReques
 		// the VPC, so there is no second address to hand out.
 		PrivateConnInfo: connInfo,
 		Password:        password,
+		Region:          p.client.Options().Region,
+		InstanceClass:   instanceClass,
 	}, nil
 }
 

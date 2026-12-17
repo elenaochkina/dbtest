@@ -1,0 +1,728 @@
+{
+  "uid": "recovery-summary",
+  "title": "recovery summary",
+  "tags": [
+    "dbtest",
+    "summary"
+  ],
+  "time": {
+    "from": "now-90d",
+    "to": "now"
+  },
+  "schemaVersion": 41,
+  "templating": {
+    "list": [
+      {
+        "name": "cloud",
+        "label": "cloud",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "state-db"
+        },
+        "query": "SELECT DISTINCT cloud FROM runs WHERE scenario = 'recovery' ORDER BY 1",
+        "definition": "SELECT DISTINCT cloud FROM runs WHERE scenario = 'recovery' ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "service",
+        "label": "service",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "state-db"
+        },
+        "query": "SELECT DISTINCT provider FROM runs WHERE scenario = 'recovery' AND cloud IN ($cloud) ORDER BY 1",
+        "definition": "SELECT DISTINCT provider FROM runs WHERE scenario = 'recovery' AND cloud IN ($cloud) ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "disruption",
+        "label": "disruption",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "state-db"
+        },
+        "query": "SELECT DISTINCT disruption FROM downtime_results ORDER BY 1",
+        "definition": "SELECT DISTINCT disruption FROM downtime_results ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "ha",
+        "label": "HA",
+        "type": "custom",
+        "query": "true,false",
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [
+          {
+            "text": "All",
+            "value": "$__all",
+            "selected": true
+          },
+          {
+            "text": "true",
+            "value": "true",
+            "selected": false
+          },
+          {
+            "text": "false",
+            "value": "false",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Runs",
+      "description": "Passed recovery runs that match the filters.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(DISTINCT r.id) AS runs\nFROM runs r JOIN downtime_results d ON d.run_id = r.id\nWHERE r.scenario = 'recovery' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND d.disruption IN ($disruption)\n  AND r.high_availability::text IN ($ha)"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Disruptions",
+      "description": "Disruptions measured across those runs.",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS disruptions\nFROM runs r JOIN downtime_results d ON d.run_id = r.id\nWHERE r.scenario = 'recovery' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND d.disruption IN ($disruption)\n  AND r.high_availability::text IN ($ha)"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Lost commits",
+      "description": "Commits the database acknowledged and then lost. Anything above 0 is red.",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT coalesce(sum(d.lost_commits), 0) AS lost_commits\nFROM runs r JOIN downtime_results d ON d.run_id = r.id\nWHERE r.scenario = 'recovery' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND d.disruption IN ($disruption)\n  AND r.high_availability::text IN ($ha)"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Probe failures",
+      "description": "Failed probe samples across all disruptions.",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT coalesce(sum(d.probe_failures), 0) AS probe_failures\nFROM runs r JOIN downtime_results d ON d.run_id = r.id\nWHERE r.scenario = 'recovery' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND d.disruption IN ($disruption)\n  AND r.high_availability::text IN ($ha)"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "type": "barchart",
+      "title": "Writable downtime by service and disruption",
+      "description": "Median and worst writable downtime across every disruption of each service, disruption and HA setting.",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT r.provider || ' ' || d.disruption\n         || CASE WHEN r.high_availability THEN ' HA' ELSE '' END AS service,\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY d.writable_downtime_ms) / 1000 AS \"median\",\n       max(d.writable_downtime_ms) / 1000 AS \"max\"\nFROM runs r JOIN downtime_results d ON d.run_id = r.id\nWHERE r.scenario = 'recovery' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND d.disruption IN ($disruption)\n  AND r.high_availability::text IN ($ha)\nGROUP BY 1\nORDER BY 2"
+        }
+      ],
+      "options": {
+        "xField": "service",
+        "showValue": "auto",
+        "stacking": "none",
+        "groupWidth": 0.7,
+        "barWidth": 0.9,
+        "xTickLabelRotation": -30,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "decimals": 1
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 6,
+      "type": "barchart",
+      "title": "HA vs no HA (median writable downtime)",
+      "description": "The same service and disruption with and without a standby. An empty bar means no run with that setting.",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT r.provider || ' ' || d.disruption AS service,\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY d.writable_downtime_ms)\n         FILTER (WHERE r.high_availability) / 1000 AS \"HA\",\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY d.writable_downtime_ms)\n         FILTER (WHERE NOT r.high_availability) / 1000 AS \"no HA\"\nFROM runs r JOIN downtime_results d ON d.run_id = r.id\nWHERE r.scenario = 'recovery' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND d.disruption IN ($disruption)\n  AND r.high_availability::text IN ($ha)\nGROUP BY 1\nORDER BY 1"
+        }
+      ],
+      "options": {
+        "xField": "service",
+        "showValue": "auto",
+        "stacking": "none",
+        "groupWidth": 0.7,
+        "barWidth": 0.9,
+        "xTickLabelRotation": -30,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "decimals": 1
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "type": "barchart",
+      "title": "Downtime per disruption",
+      "description": "Each disruption of each run: how long writes and reads failed.",
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT to_char(r.started_at, 'MM-DD HH24:MI') || ' ' || r.provider || ' ' || d.disruption\n         || ' #' || d.repetition AS disruption,\n       d.writable_downtime_ms / 1000 AS \"writable\",\n       d.readable_downtime_ms / 1000 AS \"readable\"\nFROM runs r JOIN downtime_results d ON d.run_id = r.id\nWHERE r.scenario = 'recovery' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND d.disruption IN ($disruption)\n  AND r.high_availability::text IN ($ha)\nORDER BY r.started_at, d.repetition"
+        }
+      ],
+      "options": {
+        "xField": "disruption",
+        "showValue": "auto",
+        "stacking": "none",
+        "groupWidth": 0.7,
+        "barWidth": 0.9,
+        "xTickLabelRotation": -30,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "decimals": 1
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
+      "type": "barchart",
+      "title": "Time to create and delete (minutes)",
+      "description": "Average minutes from provisioning start until the database answers, and from delete start until it is gone.",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT r.provider || CASE WHEN r.high_availability THEN ' HA' ELSE '' END AS service,\n       avg(extract(epoch FROM r.ready_at - r.provision_started_at)) / 60 AS \"create\",\n       avg(extract(epoch FROM r.deleted_at - r.delete_started_at)) / 60 AS \"delete\"\nFROM runs r\nWHERE r.scenario = 'recovery' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND r.high_availability::text IN ($ha)\nGROUP BY 1\nORDER BY 1"
+        }
+      ],
+      "options": {
+        "xField": "service",
+        "showValue": "auto",
+        "stacking": "none",
+        "groupWidth": 0.7,
+        "barWidth": 0.9,
+        "xTickLabelRotation": -30,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "decimals": 1
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 9,
+      "type": "barchart",
+      "title": "Probe failures per disruption",
+      "description": "Failed probe samples during each disruption.",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT to_char(r.started_at, 'MM-DD HH24:MI') || ' ' || r.provider || ' #' || d.repetition AS disruption,\n       d.probe_failures AS \"failures\"\nFROM runs r JOIN downtime_results d ON d.run_id = r.id\nWHERE r.scenario = 'recovery' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND d.disruption IN ($disruption)\n  AND r.high_availability::text IN ($ha)\nORDER BY r.started_at, d.repetition"
+        }
+      ],
+      "options": {
+        "xField": "disruption",
+        "showValue": "auto",
+        "stacking": "none",
+        "groupWidth": 0.7,
+        "barWidth": 0.9,
+        "xTickLabelRotation": -30,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Runs",
+      "gridPos": {
+        "x": 0,
+        "y": 33,
+        "w": 24,
+        "h": 10
+      },
+      "description": "One row per passed recovery run.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "state-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "state-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT r.started_at AS \"started\",\n       r.workflow_id AS \"workflow\",\n       r.cloud, r.provider AS \"service\", r.region,\n       r.instance_class AS \"instance class\",\n       r.vcpu AS \"vCPU\",\n       r.memory_mib / 1024.0 AS \"memory (GB)\",\n       r.disk_gib AS \"disk (GB)\",\n       r.postgres_version AS \"postgres\",\n       r.high_availability AS \"HA\",\n       min(d.disruption) AS \"disruption\",\n       r.repetitions,\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY d.writable_downtime_ms) / 1000 AS \"median writable (s)\",\n       max(d.writable_downtime_ms) / 1000 AS \"max writable (s)\",\n       sum(d.lost_commits) AS \"lost commits\",\n       extract(epoch FROM r.ready_at - r.provision_started_at) / 60 AS \"create (min)\",\n       extract(epoch FROM r.deleted_at - r.delete_started_at) / 60 AS \"delete (min)\"\nFROM runs r JOIN downtime_results d ON d.run_id = r.id\nWHERE r.scenario = 'recovery' AND r.passed\n  AND $__timeFilter(r.started_at)\n  AND r.cloud IN ($cloud) AND r.provider IN ($service)\n  AND d.disruption IN ($disruption)\n  AND r.high_availability::text IN ($ha)\nGROUP BY r.id\nORDER BY r.started_at DESC"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "lost commits"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "repetitions"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "disk (GB)"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

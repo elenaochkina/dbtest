@@ -149,6 +149,8 @@ func (p *neonservice) Provision(ctx context.Context, req provider.ProvisionReque
 			slog.String("endpoint", cluster.PublicConnInfo.Host),
 		)
 	}
+	cluster.Region = p.region
+	cluster.InstanceClass = fmt.Sprintf("%g CU", units)
 	return cluster, nil
 }
 

@@ -200,8 +200,7 @@ func (r *cloudRunRunner) waitDone(ctx context.Context, name string) (*runapi.Goo
 
 // collect reads the execution's log entries and polls until their total length stops changing.
 func (r *cloudRunRunner) collect(ctx context.Context, execution *runapi.GoogleCloudRunV2Execution) ([]byte, error) {
-	filter := fmt.Sprintf(`resource.type="cloud_run_job" AND labels."run.googleapis.com/execution_name"=%q AND timestamp>=%q`,
-		path.Base(execution.Name), execution.CreateTime)
+	filter := executionFilter(execution)
 	var last []byte
 	stable := 0
 	for {
@@ -225,6 +224,25 @@ func (r *cloudRunRunner) collect(ctx context.Context, execution *runapi.GoogleCl
 			return nil, fmt.Errorf("no output from execution %s: %w", path.Base(execution.Name), err)
 		}
 	}
+}
+
+// Output returns the execution's log entries since the given time.
+func (r *cloudRunRunner) Output(ctx context.Context, h harness.Handle, since time.Time) ([]byte, error) {
+	execution, err := r.run.Projects.Locations.Jobs.Executions.Get(h.ID).Context(ctx).Do()
+	if err != nil {
+		return nil, fmt.Errorf("get execution %s: %w", h.ID, err)
+	}
+	filter := executionFilter(execution)
+	if !since.IsZero() {
+		filter += fmt.Sprintf(` AND timestamp>=%q`, since.UTC().Format(time.RFC3339Nano))
+	}
+	return r.readLogs(ctx, filter)
+}
+
+// executionFilter selects the execution's log entries.
+func executionFilter(execution *runapi.GoogleCloudRunV2Execution) string {
+	return fmt.Sprintf(`resource.type="cloud_run_job" AND labels."run.googleapis.com/execution_name"=%q AND timestamp>=%q`,
+		path.Base(execution.Name), execution.CreateTime)
 }
 
 // readLogs returns every entry matching filter in time order, one line per entry.

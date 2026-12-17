@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/elenaochkina/dbtest/telemetry"
 	"github.com/google/uuid"
@@ -12,10 +13,30 @@ import (
 
 // RunConfig describes the run StartRun records.
 type RunConfig struct {
-	Seed     int64
-	Scenario string
-	Cloud    string
-	Provider string
+	Seed             int64
+	Scenario         string
+	Cloud            string
+	Provider         string
+	WorkflowID       string
+	VCPU             float64
+	MemoryMiB        int
+	DiskGiB          int
+	PostgresVersion  string
+	HighAvailability bool
+	Repetitions      int // 0 for a run without repetitions
+}
+
+// RunEnd is what End records: whether the run passed, where and on what the
+// database ran, and when each phase of its life happened. Empty strings and
+// zero times are stored as NULL.
+type RunEnd struct {
+	Passed             bool
+	Region             string
+	InstanceClass      string
+	ProvisionStartedAt time.Time
+	ReadyAt            time.Time
+	DeleteStartedAt    time.Time
+	DeletedAt          time.Time
 }
 
 // Never use Pool to query the database under test.
@@ -34,10 +55,12 @@ type Run struct {
 func StartRun(ctx context.Context, pool *pgxpool.Pool, cfg RunConfig, tel *telemetry.Telemetry) (*Run, error) {
 	var id uuid.UUID
 	err := pool.QueryRow(ctx,
-		`INSERT INTO runs (scenario, seed, cloud, provider, started_at)
-		 VALUES ($1, $2, $3, $4, now())
+		`INSERT INTO runs (scenario, seed, cloud, provider, started_at, workflow_id,
+		                   vcpu, memory_mib, disk_gib, postgres_version, high_availability, repetitions)
+		 VALUES ($1, $2, $3, $4, now(), NULLIF($5, ''), $6, $7, $8, NULLIF($9, ''), $10, NULLIF($11, 0))
 		 RETURNING id`,
-		cfg.Scenario, cfg.Seed, cfg.Cloud, cfg.Provider,
+		cfg.Scenario, cfg.Seed, cfg.Cloud, cfg.Provider, cfg.WorkflowID,
+		cfg.VCPU, cfg.MemoryMiB, cfg.DiskGiB, cfg.PostgresVersion, cfg.HighAvailability, cfg.Repetitions,
 	).Scan(&id)
 	if err != nil {
 		return nil, fmt.Errorf("StartRun: %w", err)
@@ -57,15 +80,27 @@ func StartRun(ctx context.Context, pool *pgxpool.Pool, cfg RunConfig, tel *telem
 	}, nil
 }
 
-// Call with passed = !t.Failed() so the result reflects whether any assertion fired.
-func (r *Run) End(ctx context.Context, passed bool) error {
+// End closes the run with what end records.
+func (r *Run) End(ctx context.Context, end RunEnd) error {
 	_, err := r.Pool.Exec(ctx,
-		`UPDATE runs SET ended_at = now(), passed = $1 WHERE id = $2`,
-		passed, r.ID,
+		`UPDATE runs SET ended_at = now(), passed = $1, region = NULLIF($2, ''), instance_class = NULLIF($3, ''),
+		        provision_started_at = $4, ready_at = $5, delete_started_at = $6, deleted_at = $7
+		 WHERE id = $8`,
+		end.Passed, end.Region, end.InstanceClass,
+		timeOrNull(end.ProvisionStartedAt), timeOrNull(end.ReadyAt),
+		timeOrNull(end.DeleteStartedAt), timeOrNull(end.DeletedAt), r.ID,
 	)
 	if err != nil {
 		return fmt.Errorf("End run %s: %w", r.ID, err)
 	}
-	r.Logger.Info("run ended", "run_id", r.ID, "passed", passed)
+	r.Logger.Info("run ended", "run_id", r.ID, "passed", end.Passed)
 	return nil
+}
+
+// timeOrNull returns nil for the zero time, so it is stored as NULL.
+func timeOrNull(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t
 }

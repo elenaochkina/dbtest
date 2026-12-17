@@ -1,6 +1,6 @@
 ---
 name: start-workflow
-description: Start, watch and report dbtest Temporal workflows - recovery, single benchmark (pgbench or hammerdb at fixed client counts) and max throughput benchmark (peak search) - on local Docker, GCP or AWS, without the console. Use when an agent's task needs a database measured, compared or checked, or asks to run one of these workflows. The agent decides the settings from its task, shows a short plan for one confirmation, runs the workflows, and returns a structured report.
+description: Start, watch and report dbtest Temporal workflows - recovery, single benchmark (pgbench or hammerdb at fixed client counts) and max throughput benchmark (peak search) - on local Docker, GCP or AWS. Use when an agent's task needs a database measured, compared or checked, or asks to run one of these workflows. The agent decides the settings from its task, shows a short plan for one confirmation, runs the workflows, and returns a structured report.
 ---
 
 # Start dbtest workflows
@@ -9,7 +9,8 @@ dbtest measures managed Postgres services. Each measurement is a Temporal
 workflow that creates a database, runs a load or a disruption against it,
 saves the results in the state database, and deletes the database. The
 console starts them through forms; this skill starts the same workflows
-from the command line, for an agent.
+from the command line, for an agent, with the console running in the
+background.
 
 ## Who you work for
 
@@ -76,7 +77,7 @@ Quick settings:
 | recovery | `Repetitions` 1 |
 | pgbench | `WorkloadVariables` `{"scale":10}`, `Clients` `[4,16]`, `RampUp` 10 s, `Duration` 1 min |
 | hammerdb | `Warehouses` 4, `VirtualUsers` 4, `Repetitions` 1, `RampUp` 1 min, `Duration` 1 min |
-| peakfinder | `Scale` 10, `PeakFinder.MaxClients` 32, `PeakFinder.MaxTrials` 3, `RampUp` 10 s, `Duration` 1 min |
+| peakfinder | `Scale` 10, `Warehouses` 4, `PeakFinder.MaxClients` 32, `PeakFinder.MaxTrials` 3, `RampUp` 10 s for pgbench and 1 min for hammerdb, `Duration` 1 min |
 
 Rules the workflows enforce, so get them right first:
 
@@ -87,6 +88,9 @@ Rules the workflows enforce, so get them right first:
   `local/<name>`); set `WorkloadVariables` to that workload's variables.
   "Custom workload NAME" in a request means `local/NAME`.
 - Max throughput with pgbench runs only `tpcb-like`, sized by `Scale`.
+- hammerdb takes `RampUp` and `Duration` in whole minutes, in a single
+  benchmark and in a max throughput benchmark with `BenchmarkTool`
+  `hammerdb`; 10 s fails the first run.
 - With `Request.HighAvailability` true, pick a service that has it.
 
 Time per run is about warm-up + duration + 30 s. A single pgbench
@@ -105,30 +109,17 @@ jq '.Cloud="gcp" | .Provider="cloudsql" | .Request.MemoryMiB=53248 | .Repetition
 
 Run these from the repository root. Never print `.env` or `STATE_DSN`.
 
-1. **State DB and Temporal** run as the containers `dbtest-state` and
-   `dbtest-temporal`. If they are stopped, `docker start dbtest-state
-   dbtest-temporal`. If they do not exist, report that the console has to
-   be started once to create them.
-2. **Exactly one worker.** `temporal task-queue describe --task-queue
-   dbtest-tq` lists the pollers.
-   - None: start one in the background and keep its log:
-     `make -s run-worker > /tmp/dbtest-worker.log 2>&1`. Wait for
-     `worker started` in the log.
-   - More than one: stop and report. A stale worker takes work with old
-     code.
-   - One that you did not start, such as the console's: use it, and do
-     not stop it at the end.
+Every `temporal` command here takes `--address 127.0.0.1:7233`: the
+default `localhost` can resolve to IPv6, where Temporal does not listen,
+and the command times out with `failed reaching server`. If
+`docker port dbtest-temporal 7233/tcp` shows another port, use that.
 
-   Keep the machine awake while the worker runs, whoever started it: a
-   sleeping machine stops the worker's heartbeats and fails long runs.
-   Find the worker's process ID (`pgrep -f 'exe/worker$|exe/dbtest$'`).
-
-   | System | Keep it awake while process `<pid>` runs |
-   |---|---|
-   | macOS | `caffeinate -i -w <pid> &` |
-   | Linux with systemd (desktop) | `systemd-inhibit --what=sleep:idle tail --pid=<pid> -f /dev/null &` |
-   | Linux server, cloud VM, CI | nothing; they do not sleep |
-   | Windows | no built-in command; ask for the power plan to be set to never sleep (`powercfg /change standby-timeout-ac 0`) |
+1. **The console runs.** Follow the run-console skill
+   (`.claude/skills/run-console/SKILL.md`) steps 1 to 3: use a running
+   console, or start one detached and wait until it is ready. It runs the
+   state db, Temporal, Grafana, Prometheus and exactly one worker.
+2. **The machine stays awake** while the console runs, whoever started
+   it: run-console step 4.
 3. **Images match the code.** A bench or probe image built before the
    last change to the code it runs fails in ways that look like bugs.
    The last change to the code inside the images:
@@ -151,12 +142,27 @@ Run these from the repository root. Never print `.env` or `STATE_DSN`.
    to the calling agent rather than waiting.
 5. **Room to run.**
    - local Docker: one workflow at a time; Docker on this Mac has 8 GB.
-   - gcp: at most 5 AlloyDB clusters in us-west1, deleting ones included
-     (`gcloud alloydb clusters list --region "$GCP_REGION"`). Cloud Run
-     has 56 vCPU in us-west1; the deployed bench job takes 8 and the
-     probe 1, so run at most 6 workflows at once. Read the deployed size
-     with `gcloud run jobs describe dbtest-bench --region "$GCP_REGION"
-     --format=json | jq '.spec.template.spec.template.spec.containers[0].resources.limits'`.
+   - gcp, two limits in us-west1:
+     - AlloyDB: at most 5 clusters, deleting ones included
+       (`gcloud alloydb clusters list --region "$GCP_REGION"`).
+     - Cloud Run: 56 vCPU across running bench and probe jobs, not a
+       number of workflows. A pgbench, hammerdb or max throughput
+       workflow holds one bench job (8 vCPU) while it measures. A
+       recovery workflow holds one probe (1 vCPU), plus one bench job
+       only while it seeds, in its first minutes. Read the deployed sizes
+       with `gcloud run jobs describe dbtest-bench --region "$GCP_REGION"
+       --format=json | jq '.spec.template.spec.template.spec.containers[0].resources.limits'`
+       (and `dbtest-probe`).
+
+     Add up the vCPU of the jobs running now and of the workflows to
+     start. Start every workflow that fits; start the rest as running
+     ones finish, and say so in the plan. Running jobs:
+
+     ```sh
+     gcloud run jobs executions list --region "$GCP_REGION" --format=json |
+       jq -r '.[] | select(.status.completionTime == null) | .metadata.labels["run.googleapis.com/job"]' |
+       sort | uniq -c
+     ```
    - aws: no limits recorded here; run several at once unless an API
      refuses.
 
@@ -179,7 +185,7 @@ row matches, and otherwise answers with what to change.
 
 ```sh
 ID="recovery-$(uuidgen | tr A-Z a-z)-gcp-cloudsql"
-temporal workflow start --task-queue dbtest-tq --type RecoveryWorkflow \
+temporal workflow start --address 127.0.0.1:7233 --task-queue dbtest-tq --type RecoveryWorkflow \
   --workflow-id "$ID" --input-file /tmp/recovery-input.json
 ```
 
@@ -187,11 +193,12 @@ The ID is `<prefix>-<uuid>-<cloud>-<service>`, as the console makes it.
 
 ## 5. Watch
 
-- `temporal workflow result -w "$ID"` waits until the workflow ends.
+- `temporal workflow result --address 127.0.0.1:7233 -w "$ID"` waits until the workflow ends.
   Give it a timeout above the expected time, or poll `describe` instead.
-- `temporal workflow describe -w "$ID"` shows the status, the pending
+- `temporal workflow describe --address 127.0.0.1:7233 -w "$ID"` shows the status, the pending
   activity, its attempt and its last failure.
-- If `temporal` times out, retry with `--command-timeout 30s`.
+- If `temporal` reports `failed reaching server`, check `--address`
+  (step 2); if it is slow, retry with `--command-timeout 30s`.
 
 Known failures:
 
@@ -201,7 +208,7 @@ Known failures:
 | `tls: failed to verify certificate: SecPolicyCreateSSL`, or a heartbeat timeout | the machine slept, or a stale worker ran the activity | keep the machine awake (step 2.2); check for one worker |
 | `failover lease validation failed` | AlloyDB refuses a failover right after another | the workflow waits and retries itself |
 | `search needs at least 3 trials` and other `search needs` errors | invalid `PeakFinder` limits | fix the input |
-| worker log: `disruptions with no outage` | the database came back in under 1 s; no downtime row is saved | expected on local Docker |
+| recovery ends without a downtime row | the database came back in under 1 s; no downtime row is saved | expected on local Docker |
 
 A workflow that failed has failed: do not save or report its partial
 results as results. Start it again once the cause is fixed.
@@ -211,7 +218,7 @@ results as results. Start it again once the cause is fixed.
 Get the run ID, which keys every results table:
 
 ```sh
-temporal workflow show -w "$ID" --output json | jq -r '
+temporal workflow show --address 127.0.0.1:7233 -w "$ID" --output json | jq -r '
   [.events[] | select(.activityTaskScheduledEventAttributes)
    | {id: .eventId, name: .activityTaskScheduledEventAttributes.activityType.name}] as $s
   | .events[] | select(.activityTaskCompletedEventAttributes)
@@ -237,9 +244,6 @@ At the end of each workflow, collect:
 
 - **Temporal UI:** `http://localhost:8233/namespaces/default/workflows/<workflow-id>`,
   every activity with its input, result, retries and errors.
-- **Worker log:** if you started the worker, the lines of
-  `/tmp/dbtest-worker.log` from the workflow's start to its end; warnings
-  and errors first.
 - **Bench and probe logs**, from where they ran:
   - local: the containers are removed when they finish; their output is
     in the activity results in the Temporal UI.
@@ -250,12 +254,17 @@ At the end of each workflow, collect:
     --freshness=1d`.
   - aws: `aws logs tail /ecs/dbtest --since <start> --log-stream-name-prefix bench`
     (and `probe`).
-- **Grafana:** not set up yet. Once a Grafana dashboard exists for runs,
-  add its link here.
+- **Grafana:** find its address with `docker port dbtest-grafana 3000/tcp`.
+  Each workflow has two dashboards, named by its prefix (`recovery`,
+  `pgbench`, `hammerdb`, `peakfinder`):
+  - live, while it runs: `http://<grafana>/d/<prefix>-live?var-workflow=<workflow-id>`;
+  - summary, every passed run from the state db:
+    `http://<grafana>/d/<prefix>-summary`.
 
 ## 8. Clean up
 
-- Stop the worker if you started it.
+- Stop the console if you started it and no workflow is running, anyone's:
+  run-console step 5.
 - Check that no database is left, even after a failure. Every database
   dbtest creates is named `dbtest-<uuid>`:
   - local: `docker ps --filter name=dbtest- --format '{{.Names}}'`, apart
@@ -298,7 +307,9 @@ peakfinder), with its status and main result beside it.
   "run_id": "…",
   "results": {"readable_downtime_ms": 16942, "writable_downtime_ms": 16942, "lost_commits": 0},
   "error": null,
-  "links": {"temporal": "http://localhost:8233/namespaces/default/workflows/…", "grafana": null},
+  "links": {"temporal": "http://localhost:8233/namespaces/default/workflows/…",
+            "grafana_live": "http://127.0.0.1:3000/d/recovery-live?var-workflow=…",
+            "grafana_summary": "http://127.0.0.1:3000/d/recovery-summary"},
   "logs": ["warnings and errors from the worker, bench and probe"],
   "actions": ["pushed bench and probe images to gcp"],
   "leftovers": []
