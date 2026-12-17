@@ -142,12 +142,27 @@ and the command times out with `failed reaching server`. If
    to the calling agent rather than waiting.
 5. **Room to run.**
    - local Docker: one workflow at a time; Docker on this Mac has 8 GB.
-   - gcp: at most 5 AlloyDB clusters in us-west1, deleting ones included
-     (`gcloud alloydb clusters list --region "$GCP_REGION"`). Cloud Run
-     has 56 vCPU in us-west1; the deployed bench job takes 8 and the
-     probe 1, so run at most 6 workflows at once. Read the deployed size
-     with `gcloud run jobs describe dbtest-bench --region "$GCP_REGION"
-     --format=json | jq '.spec.template.spec.template.spec.containers[0].resources.limits'`.
+   - gcp, two limits in us-west1:
+     - AlloyDB: at most 5 clusters, deleting ones included
+       (`gcloud alloydb clusters list --region "$GCP_REGION"`).
+     - Cloud Run: 56 vCPU across running bench and probe jobs, not a
+       number of workflows. A pgbench, hammerdb or max throughput
+       workflow holds one bench job (8 vCPU) while it measures. A
+       recovery workflow holds one probe (1 vCPU), plus one bench job
+       only while it seeds, in its first minutes. Read the deployed sizes
+       with `gcloud run jobs describe dbtest-bench --region "$GCP_REGION"
+       --format=json | jq '.spec.template.spec.template.spec.containers[0].resources.limits'`
+       (and `dbtest-probe`).
+
+     Add up the vCPU of the jobs running now and of the workflows to
+     start. Start every workflow that fits; start the rest as running
+     ones finish, and say so in the plan. Running jobs:
+
+     ```sh
+     gcloud run jobs executions list --region "$GCP_REGION" --format=json |
+       jq -r '.[] | select(.status.completionTime == null) | .metadata.labels["run.googleapis.com/job"]' |
+       sort | uniq -c
+     ```
    - aws: no limits recorded here; run several at once unless an API
      refuses.
 
