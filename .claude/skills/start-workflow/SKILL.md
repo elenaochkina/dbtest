@@ -239,8 +239,12 @@ At the end of each workflow, collect:
     --freshness=1d`.
   - aws: `aws logs tail /ecs/dbtest --since <start> --log-stream-name-prefix bench`
     (and `probe`).
-- **Grafana:** not set up yet. Once a Grafana dashboard exists for runs,
-  add its link here.
+- **Grafana:** find its address with `docker port dbtest-grafana 3000/tcp`.
+  Each workflow has two dashboards, named by its prefix (`recovery`,
+  `pgbench`, `hammerdb`, `peakfinder`):
+  - live, while it runs: `http://<grafana>/d/<prefix>-live?var-workflow=<workflow-id>`;
+  - summary, every passed run from the state db:
+    `http://<grafana>/d/<prefix>-summary`.
 
 ## 8. Clean up
 
@@ -287,7 +291,9 @@ peakfinder), with its status and main result beside it.
   "run_id": "…",
   "results": {"readable_downtime_ms": 16942, "writable_downtime_ms": 16942, "lost_commits": 0},
   "error": null,
-  "links": {"temporal": "http://localhost:8233/namespaces/default/workflows/…", "grafana": null},
+  "links": {"temporal": "http://localhost:8233/namespaces/default/workflows/…",
+            "grafana_live": "http://127.0.0.1:3000/d/recovery-live?var-workflow=…",
+            "grafana_summary": "http://127.0.0.1:3000/d/recovery-summary"},
   "logs": ["warnings and errors from the worker, bench and probe"],
   "actions": ["pushed bench and probe images to gcp"],
   "leftovers": []
