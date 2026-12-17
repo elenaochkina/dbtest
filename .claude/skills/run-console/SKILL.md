@@ -23,10 +23,15 @@ commands, not by reading its screen.
 
 Run everything from the repository root: the console reads `.env` there.
 
+Every `temporal` command takes `--address 127.0.0.1:7233`: the default
+`localhost` can resolve to IPv6, where Temporal does not listen, and the
+command times out with `failed reaching server`. If
+`docker port dbtest-temporal 7233/tcp` shows another port, use that.
+
 ## 1. Use a running console
 
 ```sh
-temporal task-queue describe --task-queue dbtest-tq
+temporal task-queue describe --address 127.0.0.1:7233 --task-queue dbtest-tq
 ```
 
 - **Pollers listed:** a console or worker runs already, a person's or
@@ -47,7 +52,7 @@ screen -dmS dbtest-console go run ./cmd/dbtest
 
 Check every 5 seconds, for up to 5 minutes (the first start pulls images):
 
-- `temporal task-queue describe --task-queue dbtest-tq` lists workflow and
+- `temporal task-queue describe --address 127.0.0.1:7233 --task-queue dbtest-tq` lists workflow and
   activity pollers;
 - `docker ps --filter name=dbtest- --format '{{.Names}} {{.Status}}'`
   shows `dbtest-state`, `dbtest-temporal`, `dbtest-grafana` and

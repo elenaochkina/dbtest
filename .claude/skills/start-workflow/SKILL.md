@@ -77,7 +77,7 @@ Quick settings:
 | recovery | `Repetitions` 1 |
 | pgbench | `WorkloadVariables` `{"scale":10}`, `Clients` `[4,16]`, `RampUp` 10 s, `Duration` 1 min |
 | hammerdb | `Warehouses` 4, `VirtualUsers` 4, `Repetitions` 1, `RampUp` 1 min, `Duration` 1 min |
-| peakfinder | `Scale` 10, `PeakFinder.MaxClients` 32, `PeakFinder.MaxTrials` 3, `RampUp` 10 s, `Duration` 1 min |
+| peakfinder | `Scale` 10, `Warehouses` 4, `PeakFinder.MaxClients` 32, `PeakFinder.MaxTrials` 3, `RampUp` 10 s for pgbench and 1 min for hammerdb, `Duration` 1 min |
 
 Rules the workflows enforce, so get them right first:
 
@@ -88,6 +88,9 @@ Rules the workflows enforce, so get them right first:
   `local/<name>`); set `WorkloadVariables` to that workload's variables.
   "Custom workload NAME" in a request means `local/NAME`.
 - Max throughput with pgbench runs only `tpcb-like`, sized by `Scale`.
+- hammerdb takes `RampUp` and `Duration` in whole minutes, in a single
+  benchmark and in a max throughput benchmark with `BenchmarkTool`
+  `hammerdb`; 10 s fails the first run.
 - With `Request.HighAvailability` true, pick a service that has it.
 
 Time per run is about warm-up + duration + 30 s. A single pgbench
@@ -105,6 +108,11 @@ jq '.Cloud="gcp" | .Provider="cloudsql" | .Request.MemoryMiB=53248 | .Repetition
 ## 2. Check before starting
 
 Run these from the repository root. Never print `.env` or `STATE_DSN`.
+
+Every `temporal` command here takes `--address 127.0.0.1:7233`: the
+default `localhost` can resolve to IPv6, where Temporal does not listen,
+and the command times out with `failed reaching server`. If
+`docker port dbtest-temporal 7233/tcp` shows another port, use that.
 
 1. **The console runs.** Follow the run-console skill
    (`.claude/skills/run-console/SKILL.md`) steps 1 to 3: use a running
@@ -162,7 +170,7 @@ row matches, and otherwise answers with what to change.
 
 ```sh
 ID="recovery-$(uuidgen | tr A-Z a-z)-gcp-cloudsql"
-temporal workflow start --task-queue dbtest-tq --type RecoveryWorkflow \
+temporal workflow start --address 127.0.0.1:7233 --task-queue dbtest-tq --type RecoveryWorkflow \
   --workflow-id "$ID" --input-file /tmp/recovery-input.json
 ```
 
@@ -170,11 +178,12 @@ The ID is `<prefix>-<uuid>-<cloud>-<service>`, as the console makes it.
 
 ## 5. Watch
 
-- `temporal workflow result -w "$ID"` waits until the workflow ends.
+- `temporal workflow result --address 127.0.0.1:7233 -w "$ID"` waits until the workflow ends.
   Give it a timeout above the expected time, or poll `describe` instead.
-- `temporal workflow describe -w "$ID"` shows the status, the pending
+- `temporal workflow describe --address 127.0.0.1:7233 -w "$ID"` shows the status, the pending
   activity, its attempt and its last failure.
-- If `temporal` times out, retry with `--command-timeout 30s`.
+- If `temporal` reports `failed reaching server`, check `--address`
+  (step 2); if it is slow, retry with `--command-timeout 30s`.
 
 Known failures:
 
@@ -194,7 +203,7 @@ results as results. Start it again once the cause is fixed.
 Get the run ID, which keys every results table:
 
 ```sh
-temporal workflow show -w "$ID" --output json | jq -r '
+temporal workflow show --address 127.0.0.1:7233 -w "$ID" --output json | jq -r '
   [.events[] | select(.activityTaskScheduledEventAttributes)
    | {id: .eventId, name: .activityTaskScheduledEventAttributes.activityType.name}] as $s
   | .events[] | select(.activityTaskCompletedEventAttributes)
