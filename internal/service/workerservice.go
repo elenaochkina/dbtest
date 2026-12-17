@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -12,7 +13,6 @@ import (
 	sdkworker "go.temporal.io/sdk/worker"
 
 	"github.com/elenaochkina/dbtest/state"
-	"github.com/elenaochkina/dbtest/telemetry"
 	dbtemporal "github.com/elenaochkina/dbtest/temporal"
 	dbworker "github.com/elenaochkina/dbtest/temporal/worker"
 )
@@ -28,7 +28,6 @@ type workerService struct {
 
 	dsn     string
 	address string
-	tel     *telemetry.Telemetry
 
 	statePool      *pgxpool.Pool
 	temporalClient client.Client
@@ -39,16 +38,22 @@ func newWorkerService(stateDB *stateDB, temporal *temporalServer, telemetry *tel
 	return &workerService{stateDB: stateDB, temporal: temporal, telemetry: telemetry, logs: logs}
 }
 
-// starts the worker unless it is running, then checks its connections.
-// It returns the task queue.
+// connects to the state db and Temporal and starts the worker, unless they
+// are running, then checks its connections. While another console runs the
+// worker, it connects without starting one; once that console stops, it
+// moves telemetry to port 9464 and starts the worker here. It returns the
+// task queue.
 func (s *workerService) start(ctx context.Context) (string, error) {
-	if s.tel == nil {
+	if s.dsn == "" {
 		s.dsn = s.stateDB.dsn
 		s.address = s.temporal.address
-		s.tel = s.telemetry.tel
 	}
-	if s.worker == nil {
-		statePool, err := state.Connect(s.dsn, s.tel)
+	tel, shared, err := s.telemetry.current(ctx)
+	if err != nil {
+		return "", err
+	}
+	if s.temporalClient == nil {
+		statePool, err := state.Connect(s.dsn, tel)
 		if err != nil {
 			return "", err
 		}
@@ -60,21 +65,26 @@ func (s *workerService) start(ctx context.Context) (string, error) {
 			statePool.Close()
 			return "", fmt.Errorf("temporal dial: %w", err)
 		}
-		worker := dbworker.New(temporalClient, statePool, s.tel)
+		s.statePool, s.temporalClient = statePool, temporalClient
+	}
+	if s.worker == nil && !shared {
+		worker := dbworker.New(s.temporalClient, s.statePool, tel)
 		if err := worker.Start(); err != nil {
-			temporalClient.Close()
-			statePool.Close()
 			return "", fmt.Errorf("worker start: %w", err)
 		}
-		s.statePool, s.temporalClient, s.worker = statePool, temporalClient, worker
+		s.worker = worker
 	}
 	if err := s.check(ctx); err != nil {
 		return "", err
 	}
+	if s.worker == nil {
+		return "in another console, task queue " + dbtemporal.TaskQueue, nil
+	}
 	return "task queue " + dbtemporal.TaskQueue, nil
 }
 
-// check pings the stateDB and asks the Temporal server for its health.
+// check pings the stateDB and asks the Temporal server for its health. When
+// another console runs the worker, it also checks that console still runs.
 func (s *workerService) check(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
@@ -84,16 +94,21 @@ func (s *workerService) check(ctx context.Context) error {
 	if _, err := s.temporalClient.CheckHealth(ctx, &client.CheckHealthRequest{}); err != nil {
 		return fmt.Errorf("temporal: %w", err)
 	}
+	if s.worker == nil && !consoleRunning(ctx, s.telemetry.port) {
+		return errors.New("the console that ran the worker stopped; retry to run it here")
+	}
 	return nil
 }
 
 // stops the worker and closes its connections.
 func (s *workerService) stop() {
-	if s.worker == nil {
-		return
+	if s.worker != nil {
+		s.worker.Stop()
+		s.worker = nil
 	}
-	s.worker.Stop()
-	s.temporalClient.Close()
-	s.statePool.Close()
-	s.worker = nil
+	if s.temporalClient != nil {
+		s.temporalClient.Close()
+		s.statePool.Close()
+		s.temporalClient, s.statePool = nil, nil
+	}
 }
