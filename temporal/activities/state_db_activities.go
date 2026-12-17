@@ -18,10 +18,12 @@ import (
 
 // StartRunInput opens a runs row recording this benchmark execution.
 type StartRunInput struct {
-	Scenario string
-	Seed     int64
-	Cloud    provider.CloudName
-	Provider provider.DBServiceName
+	Scenario    string
+	Seed        int64
+	Cloud       provider.CloudName
+	Provider    provider.DBServiceName
+	Request     provider.ProvisionRequest
+	Repetitions int // 0 for a run without repetitions
 }
 
 // SaveDowntimeInput persists what the prober measured, one row per disruption.
@@ -66,10 +68,17 @@ type SavePeakThroughputInput struct {
 	Result           BenchResult         // the trials and peak, saturation, decline
 }
 
-// EndRunInput closes a runs row, recording whether the run passed.
+// EndRunInput closes a runs row, recording whether the run passed, where
+// and on what the database ran, and when it was provisioned, ready and deleted.
 type EndRunInput struct {
-	RunID  uuid.UUID
-	Passed bool
+	RunID              uuid.UUID
+	Passed             bool
+	Region             string
+	InstanceClass      string
+	ProvisionStartedAt time.Time
+	ReadyAt            time.Time
+	DeleteStartedAt    time.Time
+	DeletedAt          time.Time
 }
 
 // StateDBActivities cover every write to the state DB.
@@ -84,10 +93,17 @@ func NewStateDBActivities(statePool *pgxpool.Pool, tel *telemetry.Telemetry) *St
 
 func (a *StateDBActivities) StartRun(ctx context.Context, input StartRunInput) (uuid.UUID, error) {
 	run, err := state.StartRun(ctx, a.statePool, state.RunConfig{
-		Seed:     input.Seed,
-		Scenario: input.Scenario,
-		Cloud:    string(input.Cloud),
-		Provider: string(input.Provider),
+		Seed:             input.Seed,
+		Scenario:         input.Scenario,
+		Cloud:            string(input.Cloud),
+		Provider:         string(input.Provider),
+		WorkflowID:       activity.GetInfo(ctx).WorkflowExecution.ID,
+		VCPU:             input.Request.VCPU,
+		MemoryMiB:        input.Request.MemoryMiB,
+		DiskGiB:          input.Request.DiskGiB,
+		PostgresVersion:  input.Request.PostgresVersion,
+		HighAvailability: input.Request.HighAvailability,
+		Repetitions:      input.Repetitions,
 	}, a.tel)
 	if err != nil {
 		return uuid.UUID{}, err
@@ -97,7 +113,15 @@ func (a *StateDBActivities) StartRun(ctx context.Context, input StartRunInput) (
 
 func (a *StateDBActivities) EndRun(ctx context.Context, input EndRunInput) error {
 	run := &state.Run{Pool: a.statePool, ID: input.RunID, Logger: a.tel.Logger}
-	return run.End(ctx, input.Passed)
+	return run.End(ctx, state.RunEnd{
+		Passed:             input.Passed,
+		Region:             input.Region,
+		InstanceClass:      input.InstanceClass,
+		ProvisionStartedAt: input.ProvisionStartedAt,
+		ReadyAt:            input.ReadyAt,
+		DeleteStartedAt:    input.DeleteStartedAt,
+		DeletedAt:          input.DeletedAt,
+	})
 }
 
 // SaveTPCCResult writes one measured run and sets its NOPM metric.

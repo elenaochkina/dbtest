@@ -128,6 +128,8 @@ func (p *cloudsqlservice) Provision(ctx context.Context, req provider.ProvisionR
 		PublicConnInfo:  public,
 		PrivateConnInfo: private,
 		Password:        password,
+		Region:          p.region,
+		InstanceClass:   tier,
 	}, nil
 }
 

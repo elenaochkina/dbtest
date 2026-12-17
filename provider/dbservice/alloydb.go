@@ -126,6 +126,8 @@ func (p *alloydbservice) Provision(ctx context.Context, req provider.ProvisionRe
 		PublicConnInfo:  public,
 		PrivateConnInfo: private,
 		Password:        password,
+		Region:          p.region,
+		InstanceClass:   fmt.Sprintf("%d vCPU", cpuCount),
 	}, nil
 }
 

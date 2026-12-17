@@ -110,6 +110,8 @@ func (p *auroraservice) Provision(ctx context.Context, req provider.ProvisionReq
 		PublicConnInfo:  connInfo,
 		PrivateConnInfo: connInfo,
 		Password:        password,
+		Region:          p.client.Options().Region,
+		InstanceClass:   instanceClass,
 	}, nil
 }
 

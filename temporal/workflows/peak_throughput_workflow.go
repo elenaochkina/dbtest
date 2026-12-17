@@ -45,7 +45,7 @@ func PeakThroughputWorkflow(ctx workflow.Context, cfg PeakThroughputWorkflowConf
 		runs *activities.StateDBActivities
 		harn *activities.HarnessActivities
 	)
-	return withDatabase(ctx, cfg.BenchmarkTool+"-peak-throughput", cfg.Cloud, cfg.Provider, cfg.Request, func(db database) error {
+	return withDatabase(ctx, cfg.BenchmarkTool+"-peak-throughput", cfg.Cloud, cfg.Provider, cfg.Request, 0, func(db database) error {
 		build := activities.BenchContainerInput{
 			Cloud:      cfg.Cloud,
 			Runner:     db.runner.Name,

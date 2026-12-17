@@ -46,7 +46,7 @@ func PgbenchWorkflow(ctx workflow.Context, cfg PgbenchWorkflowConfig) error {
 		runs *activities.StateDBActivities
 		harn *activities.HarnessActivities
 	)
-	return withDatabase(ctx, "pgbench", cfg.Cloud, cfg.Provider, cfg.Request, func(db database) error {
+	return withDatabase(ctx, "pgbench", cfg.Cloud, cfg.Provider, cfg.Request, cfg.Repetitions, func(db database) error {
 		bench := activities.BenchContainerInput{
 			Cloud:             cfg.Cloud,
 			Runner:            db.runner.Name,
