@@ -39,6 +39,7 @@ type ProvisionRequest struct {
 	DiskGiB          int
 	PostgresVersion  string
 	HighAvailability bool
+	Parameters       PGParameters
 }
 
 // DBServiceName identifies a database service.
