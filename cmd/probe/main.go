@@ -106,7 +106,7 @@ func waitFor(ctx context.Context, dsn string, limit time.Duration, query, done s
 func printPGParameters(ctx context.Context, dsn string, names []string) int {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	parameters, err := probe.ReadPGParameters(ctx, dsn, names)
+	parameters, err := probe.QueryPGParameters(ctx, dsn, names)
 	if err != nil {
 		slog.Error("read pg parameters", "error", err)
 		return 1

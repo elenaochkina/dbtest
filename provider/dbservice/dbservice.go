@@ -7,8 +7,10 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/elenaochkina/dbtest/harness"
+	"github.com/elenaochkina/dbtest/probe"
 	"github.com/elenaochkina/dbtest/provider"
 	"github.com/elenaochkina/dbtest/provider/cloud"
 	"github.com/elenaochkina/dbtest/telemetry"
@@ -135,4 +137,29 @@ func waitForConnection(ctx context.Context, c cloud.Cloud, tel *telemetry.Teleme
 		tel.Logger.Info("cluster is ready", slog.String("cluster", cluster.ID))
 	}
 	return nil
+}
+
+// ReadPGParameters runs the probe in pgparameters mode on the cloud's default
+// runner against the cluster's private address and returns the named
+// parameters as the database reports them.
+func ReadPGParameters(ctx context.Context, c cloud.Cloud, tel *telemetry.Telemetry, cluster provider.ClusterInfo, names []string) (probe.PGParameters, error) {
+	name := c.Runners()[0]
+	r, err := c.NewRunner(name, tel)
+	if err != nil {
+		return probe.PGParameters{}, fmt.Errorf("runner %q: %w", name, err)
+	}
+	h, err := r.Run(ctx, harness.Spec{
+		Image:     c.Images(name).Probe,
+		Name:      "dbtest-pgparameters-" + uuid.NewString(),
+		Args:      []string{"-dsn", cluster.PrivateConnInfo.URL(cluster.Password), "-pgparameters", strings.Join(names, ",")},
+		SelfExits: true,
+	})
+	if err != nil {
+		return probe.PGParameters{}, fmt.Errorf("start Postgres parameters read for %s: %w", cluster.ID, err)
+	}
+	out, err := r.Stop(ctx, h)
+	if err != nil {
+		return probe.PGParameters{}, fmt.Errorf("read Postgres parameters of %s: %w: %s", cluster.ID, err, harness.Tail(out))
+	}
+	return probe.ParsePGParameters(out)
 }

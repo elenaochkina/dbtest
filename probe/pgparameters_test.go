@@ -31,20 +31,20 @@ func TestParsePGParametersRejectsOutputWithoutParameters(t *testing.T) {
 	}
 }
 
-// TestReadPGParametersOnPostgres reads parameters from the database at DSN.
-func TestReadPGParametersOnPostgres(t *testing.T) {
+// TestQueryPGParametersOnPostgres reads parameters from the database at DSN.
+func TestQueryPGParametersOnPostgres(t *testing.T) {
 	dsn := os.Getenv("DSN")
 	if dsn == "" {
 		t.Skip("DSN not set")
 	}
-	parameters, err := ReadPGParameters(context.Background(), dsn, []string{"max_connections", "shared_buffers"})
+	parameters, err := QueryPGParameters(context.Background(), dsn, []string{"max_connections", "shared_buffers"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(parameters.Parameters) != 2 || parameters.Parameters["max_connections"].Value == "" {
 		t.Errorf("parameters = %+v, want max_connections and shared_buffers", parameters.Parameters)
 	}
-	if _, err := ReadPGParameters(context.Background(), dsn, []string{"shared_bufers"}); err == nil || !strings.Contains(err.Error(), "shared_bufers") {
+	if _, err := QueryPGParameters(context.Background(), dsn, []string{"shared_bufers"}); err == nil || !strings.Contains(err.Error(), "shared_bufers") {
 		t.Errorf("err = %v, want it to name shared_bufers", err)
 	}
 }

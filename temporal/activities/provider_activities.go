@@ -5,9 +5,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 
+	"github.com/elenaochkina/dbtest/probe"
 	"github.com/elenaochkina/dbtest/provider"
 	"github.com/elenaochkina/dbtest/provider/cloud"
 	"github.com/elenaochkina/dbtest/provider/dbservice"
@@ -54,6 +56,13 @@ type CheckSupportedInput struct {
 	Provider   provider.DBServiceName
 	Request    provider.ProvisionRequest
 	Disruption provider.Disruption
+}
+
+// CheckPGParametersInput names the cluster and the parameters it was created with.
+type CheckPGParametersInput struct {
+	Cloud      provider.CloudName
+	Cluster    provider.ClusterInfo
+	Parameters provider.PGParameters
 }
 
 // ProviderActivities own the cluster lifecycle — provision, wait for ready, and
@@ -156,6 +165,52 @@ func (a *ProviderActivities) CheckSupported(ctx context.Context, input CheckSupp
 		)
 	}
 	return nil
+}
+
+// CheckPGParameters reads the set Postgres parameters from the cluster and
+// fails if one differs from the request or waits for a restart. It does nothing
+// when no parameter is set.
+func (a *ProviderActivities) CheckPGParameters(ctx context.Context, input CheckPGParametersInput) error {
+	requested := input.Parameters.Settings()
+	if len(requested) == 0 {
+		return nil
+	}
+	c, err := cloud.NewCloudProvider(input.Cloud)
+	if err != nil {
+		return fmt.Errorf("cloud %q: %w", input.Cloud, err)
+	}
+	actual, err := dbservice.ReadPGParameters(ctx, c, a.tel, input.Cluster, slices.Sorted(maps.Keys(requested)))
+	if err != nil {
+		return err
+	}
+	if mismatches := pgParameterMismatches(requested, actual); len(mismatches) > 0 {
+		return temporal.NewNonRetryableApplicationError(
+			fmt.Sprintf("%s did not apply Postgres parameters: %s", input.Cluster.ID, strings.Join(mismatches, "; ")),
+			"ParameterNotApplied", nil,
+		)
+	}
+	if a.tel != nil {
+		a.tel.Logger.Info("Postgres parameters applied", slog.String("cluster", input.Cluster.ID))
+	}
+	return nil
+}
+
+// pgParameterMismatches returns, sorted by name, each requested parameter
+// whose actual value differs or waits for a restart.
+func pgParameterMismatches(requested map[string]string, actual probe.PGParameters) []string {
+	var mismatches []string
+	for _, name := range slices.Sorted(maps.Keys(requested)) {
+		parameter, ok := actual.Parameters[name]
+		switch {
+		case !ok:
+			mismatches = append(mismatches, name+": not reported")
+		case parameter.Value != requested[name]:
+			mismatches = append(mismatches, fmt.Sprintf("%s: requested %s, got %s", name, requested[name], parameter.Value))
+		case parameter.PendingRestart:
+			mismatches = append(mismatches, name+": waits for a restart")
+		}
+	}
+	return mismatches
 }
 
 // service builds the named database service in the named cloud.

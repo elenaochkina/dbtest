@@ -22,9 +22,9 @@ type PGParameters struct {
 	Parameters map[string]PGParameter `json:"pgparameters"`
 }
 
-// ReadPGParameters connects once and reads the named parameters from pg_settings.
+// QueryPGParameters connects once and reads the named parameters from pg_settings.
 // It fails if a name is not a Postgres parameter.
-func ReadPGParameters(ctx context.Context, dsn string, names []string) (PGParameters, error) {
+func QueryPGParameters(ctx context.Context, dsn string, names []string) (PGParameters, error) {
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		return PGParameters{}, fmt.Errorf("connect: %w", err)
