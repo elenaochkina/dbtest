@@ -51,20 +51,20 @@ func TestSettingsLeaveOutZeroFields(t *testing.T) {
 	}
 }
 
-func TestProvisionRequestDecodesWithAndWithoutParameters(t *testing.T) {
+func TestProvisionRequestDecodesWithAndWithoutPGParameters(t *testing.T) {
 	var without ProvisionRequest
 	if err := json.Unmarshal([]byte(`{"VCPU": 8, "MemoryMiB": 65536}`), &without); err != nil {
 		t.Fatal(err)
 	}
-	if len(without.Parameters.Settings()) != 0 {
-		t.Errorf("request without Parameters: %v, want none", without.Parameters.Settings())
+	if len(without.PGParameters.Settings()) != 0 {
+		t.Errorf("request without PGParameters: %v, want none", without.PGParameters.Settings())
 	}
 
 	var with ProvisionRequest
-	if err := json.Unmarshal([]byte(`{"VCPU": 8, "Parameters": {"MaxWALSizeMiB": 4096}}`), &with); err != nil {
+	if err := json.Unmarshal([]byte(`{"VCPU": 8, "PGParameters": {"MaxWALSizeMiB": 4096}}`), &with); err != nil {
 		t.Fatal(err)
 	}
-	if with.Parameters.MaxWALSizeMiB != 4096 {
-		t.Errorf("Parameters = %+v, want MaxWALSizeMiB 4096", with.Parameters)
+	if with.PGParameters.MaxWALSizeMiB != 4096 {
+		t.Errorf("PGParameters = %+v, want MaxWALSizeMiB 4096", with.PGParameters)
 	}
 }

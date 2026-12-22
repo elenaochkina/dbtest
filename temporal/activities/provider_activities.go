@@ -60,9 +60,9 @@ type CheckSupportedInput struct {
 
 // CheckPGParametersInput names the cluster and the parameters it was created with.
 type CheckPGParametersInput struct {
-	Cloud      provider.CloudName
-	Cluster    provider.ClusterInfo
-	Parameters provider.PGParameters
+	Cloud        provider.CloudName
+	Cluster      provider.ClusterInfo
+	PGParameters provider.PGParameters
 }
 
 // ProviderActivities own the cluster lifecycle — provision, wait for ready, and
@@ -142,7 +142,7 @@ func (a *ProviderActivities) CheckSupported(ctx context.Context, input CheckSupp
 			"UnsupportedCloud", nil,
 		)
 	}
-	if unsupported := dbservice.UnsupportedParameters(input.Provider, input.Request.Parameters); len(unsupported) > 0 {
+	if unsupported := dbservice.UnsupportedParameters(input.Provider, input.Request.PGParameters); len(unsupported) > 0 {
 		return temporal.NewNonRetryableApplicationError(
 			fmt.Sprintf("%s cannot set Postgres parameters %s", input.Provider, strings.Join(unsupported, ", ")),
 			"UnsupportedParameter", nil,
@@ -171,7 +171,7 @@ func (a *ProviderActivities) CheckSupported(ctx context.Context, input CheckSupp
 // fails if one differs from the request or waits for a restart. It does nothing
 // when no parameter is set.
 func (a *ProviderActivities) CheckPGParameters(ctx context.Context, input CheckPGParametersInput) error {
-	requested := input.Parameters.Settings()
+	requested := input.PGParameters.Settings()
 	if len(requested) == 0 {
 		return nil
 	}

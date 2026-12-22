@@ -100,7 +100,7 @@ func (p *dockerservice) Provision(ctx context.Context, req provider.ProvisionReq
 	resp, err := p.client.ContainerCreate(ctx,
 		&container.Config{
 			Image: p.image,
-			Cmd:   dockerCommand(req.Parameters),
+			Cmd:   dockerCommand(req.PGParameters),
 			Env:   []string{"POSTGRES_PASSWORD=test", "POSTGRES_DB=postgres"},
 		},
 		&container.HostConfig{

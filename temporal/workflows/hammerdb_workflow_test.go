@@ -39,7 +39,7 @@ func databaseEnv(runner activities.ResolvedRunner) *testsuite.TestWorkflowEnviro
 	env.OnActivity("WaitForReady", mock.Anything, mock.Anything).Return(nil)
 	env.OnActivity("CheckPGParameters", mock.Anything, mock.Anything).Return(
 		func(_ context.Context, input activities.CheckPGParametersInput) error {
-			if len(input.Parameters.Settings()) > 0 {
+			if len(input.PGParameters.Settings()) > 0 {
 				return temporal.NewNonRetryableApplicationError("not applied", "ParameterNotApplied", nil)
 			}
 			return nil
@@ -108,7 +108,7 @@ func TestHammerDBWorkflowRejectsConfig(t *testing.T) {
 func TestHammerDBWorkflowStopsWhenParametersAreNotApplied(t *testing.T) {
 	env := benchEnv(t)
 	cfg := hammerDBConfig
-	cfg.Request.Parameters = provider.PGParameters{SharedBuffersMiB: 1024}
+	cfg.Request.PGParameters = provider.PGParameters{SharedBuffersMiB: 1024}
 
 	env.ExecuteWorkflow(HammerDBWorkflow, cfg)
 	var applicationError *temporal.ApplicationError

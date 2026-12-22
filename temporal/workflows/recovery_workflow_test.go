@@ -16,7 +16,7 @@ func TestRecoveryWorkflowStopsWhenParametersAreNotApplied(t *testing.T) {
 	env.ExecuteWorkflow(RecoveryWorkflow, RecoveryWorkflowConfig{
 		Cloud:       provider.Local,
 		Provider:    provider.Docker,
-		Request:     provider.ProvisionRequest{Parameters: provider.PGParameters{SharedBuffersMiB: 1024}},
+		Request:     provider.ProvisionRequest{PGParameters: provider.PGParameters{SharedBuffersMiB: 1024}},
 		Disruption:  provider.Restart,
 		Repetitions: 1,
 	})

@@ -130,9 +130,9 @@ func RecoveryWorkflow(ctx workflow.Context, cfg RecoveryWorkflowConfig) (err err
 	end.ReadyAt = workflow.Now(ctx)
 
 	if err = workflow.ExecuteActivity(ctx, prov.CheckPGParameters, activities.CheckPGParametersInput{
-		Cloud:      cfg.Cloud,
-		Cluster:    cluster,
-		Parameters: cfg.Request.Parameters,
+		Cloud:        cfg.Cloud,
+		Cluster:      cluster,
+		PGParameters: cfg.Request.PGParameters,
 	}).Get(ctx, nil); err != nil {
 		return err
 	}

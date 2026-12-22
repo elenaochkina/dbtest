@@ -104,7 +104,7 @@ func (a *StateDBActivities) StartRun(ctx context.Context, input StartRunInput) (
 		PostgresVersion:  input.Request.PostgresVersion,
 		HighAvailability: input.Request.HighAvailability,
 		Repetitions:      input.Repetitions,
-		PGParameters:     input.Request.Parameters.Settings(),
+		PGParameters:     input.Request.PGParameters.Settings(),
 	}, a.tel)
 	if err != nil {
 		return uuid.UUID{}, err

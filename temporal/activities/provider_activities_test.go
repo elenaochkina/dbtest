@@ -17,7 +17,7 @@ func TestCheckSupportedRejectsParametersTheServiceDoesNotSet(t *testing.T) {
 	parameters := provider.PGParameters{MaxWALSizeMiB: 4096, SharedBuffersMiB: 1024}
 
 	docker := CheckSupportedInput{Cloud: provider.Local, Provider: provider.Docker}
-	docker.Request.Parameters = parameters
+	docker.Request.PGParameters = parameters
 	if err := activities.CheckSupported(context.Background(), docker); err != nil {
 		t.Fatalf("docker sets both parameters: %v", err)
 	}
@@ -26,7 +26,7 @@ func TestCheckSupportedRejectsParametersTheServiceDoesNotSet(t *testing.T) {
 	if err := activities.CheckSupported(context.Background(), neon); err != nil {
 		t.Fatalf("neon without parameters: %v", err)
 	}
-	neon.Request.Parameters = parameters
+	neon.Request.PGParameters = parameters
 	err := activities.CheckSupported(context.Background(), neon)
 	var applicationError *temporal.ApplicationError
 	if !errors.As(err, &applicationError) || applicationError.Type() != "UnsupportedParameter" || !applicationError.NonRetryable() {
