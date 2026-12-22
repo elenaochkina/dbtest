@@ -131,3 +131,18 @@ func TestIsInvalidState(t *testing.T) {
 		}
 	}
 }
+
+func TestCloudSQLPGParametersPassSetParametersSortedByName(t *testing.T) {
+	if flags := cloudSQLPGParameters(provider.PGParameters{}); flags != nil {
+		t.Errorf("no parameters set: %v, want none", flags)
+	}
+	flags := cloudSQLPGParameters(provider.PGParameters{SharedBuffersMiB: 1024, MaxWALSizeMiB: 4096, CheckpointTimeout: 15 * time.Minute})
+	var got []string
+	for _, flag := range flags {
+		got = append(got, flag.Name+"="+flag.Value)
+	}
+	want := []string{"checkpoint_timeout=900", "max_wal_size=4096", "shared_buffers=131072"}
+	if !slices.Equal(got, want) {
+		t.Errorf("flags = %v, want %v", got, want)
+	}
+}
