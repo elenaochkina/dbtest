@@ -39,8 +39,23 @@ func (alloyDBRegistration) Clouds() []provider.CloudName { return []provider.Clo
 
 func (alloyDBRegistration) SupportsHighAvailability() bool { return true }
 
-// PGParameters returns none: Provision does not apply Postgres parameters yet.
-func (alloyDBRegistration) PGParameters() []string { return nil }
+// PGParameters lists the parameters AlloyDB accepts as database flags: every
+// parameter PGParameters sets except synchronous_commit.
+func (alloyDBRegistration) PGParameters() []string {
+	return []string{
+		"shared_buffers",
+		"effective_cache_size",
+		"work_mem",
+		"maintenance_work_mem",
+		"max_connections",
+		"max_wal_size",
+		"checkpoint_timeout",
+		"wal_compression",
+		"random_page_cost",
+		"autovacuum_vacuum_cost_limit",
+		"autovacuum_vacuum_scale_factor",
+	}
+}
 
 // Build builds AlloyDB in the GCP cloud.
 func (alloyDBRegistration) Build(c cloud.Cloud, tel *telemetry.Telemetry) (DBService, error) {
@@ -172,8 +187,7 @@ func (p *alloydbservice) create(ctx context.Context, req provider.ProvisionReque
 		InstanceType:     "PRIMARY",
 		AvailabilityType: availability,
 		MachineConfig:    &alloydb.MachineConfig{CpuCount: cpuCount},
-		// AlloyDB requires password complexity checks on an instance with a public IP.
-		DatabaseFlags: map[string]string{"password.enforce_complexity": "on"},
+		DatabaseFlags:    alloyDBDatabaseFlags(req.PGParameters),
 		NetworkConfig: &alloydb.InstanceNetworkConfig{
 			EnablePublicIp:             true,
 			AuthorizedExternalNetworks: networks,
@@ -200,6 +214,15 @@ func (p *alloydbservice) create(ctx context.Context, req provider.ProvisionReque
 		return "", "", fmt.Errorf("cluster %s has no public or no private IP", clusterID)
 	}
 	return inst.PublicIpAddress, inst.IpAddress, nil
+}
+
+// alloyDBDatabaseFlags returns the instance's database flags: the set Postgres
+// parameters and password.enforce_complexity, which AlloyDB requires on an
+// instance with a public IP.
+func alloyDBDatabaseFlags(parameters provider.PGParameters) map[string]string {
+	flags := parameters.Settings()
+	flags["password.enforce_complexity"] = "on"
+	return flags
 }
 
 // alloyDBCPUCount returns the smallest machine with req's vCPUs and memory.
