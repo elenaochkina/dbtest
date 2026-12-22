@@ -12,13 +12,20 @@ import (
 
 func TestCheckSupportedRejectsParametersTheServiceDoesNotSet(t *testing.T) {
 	activities := NewProviderActivities(nil)
-	input := CheckSupportedInput{Cloud: provider.Local, Provider: provider.Docker}
-	if err := activities.CheckSupported(context.Background(), input); err != nil {
-		t.Fatalf("no parameters: %v", err)
+	parameters := provider.PGParameters{MaxWALSizeMiB: 4096, SharedBuffersMiB: 1024}
+
+	docker := CheckSupportedInput{Cloud: provider.Local, Provider: provider.Docker}
+	docker.Request.Parameters = parameters
+	if err := activities.CheckSupported(context.Background(), docker); err != nil {
+		t.Fatalf("docker sets both parameters: %v", err)
 	}
 
-	input.Request.Parameters = provider.PGParameters{MaxWALSizeMiB: 4096, SharedBuffersMiB: 1024}
-	err := activities.CheckSupported(context.Background(), input)
+	neon := CheckSupportedInput{Cloud: provider.AWS, Provider: provider.Neon}
+	if err := activities.CheckSupported(context.Background(), neon); err != nil {
+		t.Fatalf("neon without parameters: %v", err)
+	}
+	neon.Request.Parameters = parameters
+	err := activities.CheckSupported(context.Background(), neon)
 	var applicationError *temporal.ApplicationError
 	if !errors.As(err, &applicationError) || applicationError.Type() != "UnsupportedParameter" || !applicationError.NonRetryable() {
 		t.Fatalf("err = %v, want a non-retryable UnsupportedParameter error", err)

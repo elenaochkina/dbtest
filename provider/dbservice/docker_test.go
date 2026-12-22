@@ -3,6 +3,7 @@ package dbservice
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/elenaochkina/dbtest/provider"
 )
@@ -31,5 +32,16 @@ func TestDockerResources(t *testing.T) {
 	res := dockerResources(provider.ProvisionRequest{VCPU: 1.5, MemoryMiB: 512})
 	if res.NanoCPUs != 1_500_000_000 || res.Memory != 512*1024*1024 {
 		t.Errorf("dockerResources = %+v", res)
+	}
+}
+
+func TestDockerCommandPassesSetParametersSortedByName(t *testing.T) {
+	if got := dockerCommand(provider.PGParameters{}); got != nil {
+		t.Errorf("no parameters: %v, want the image's command", got)
+	}
+	got := dockerCommand(provider.PGParameters{MaxWALSizeMiB: 4096, SharedBuffersMiB: 1024, CheckpointTimeout: 15 * time.Minute})
+	want := []string{"postgres", "-c", "checkpoint_timeout=900", "-c", "max_wal_size=4096", "-c", "shared_buffers=131072"}
+	if !slices.Equal(got, want) {
+		t.Errorf("dockerCommand = %v, want %v", got, want)
 	}
 }

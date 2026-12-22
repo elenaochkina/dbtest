@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"time"
 
@@ -38,8 +40,24 @@ func (dockerRegistration) Clouds() []provider.CloudName { return []provider.Clou
 
 func (dockerRegistration) SupportsHighAvailability() bool { return false }
 
-// Parameters returns none: Provision does not apply Postgres parameters yet.
-func (dockerRegistration) Parameters() []string { return nil }
+// PGParameters lists every parameter PGParameters sets: Provision passes them to
+// postgres on its command line.
+func (dockerRegistration) PGParameters() []string {
+	return []string{
+		"shared_buffers",
+		"effective_cache_size",
+		"work_mem",
+		"maintenance_work_mem",
+		"max_connections",
+		"max_wal_size",
+		"checkpoint_timeout",
+		"wal_compression",
+		"random_page_cost",
+		"synchronous_commit",
+		"autovacuum_vacuum_cost_limit",
+		"autovacuum_vacuum_scale_factor",
+	}
+}
 
 // Build builds Postgres in Docker on the local cloud.
 func (dockerRegistration) Build(c cloud.Cloud, tel *telemetry.Telemetry) (DBService, error) {
@@ -82,6 +100,7 @@ func (p *dockerservice) Provision(ctx context.Context, req provider.ProvisionReq
 	resp, err := p.client.ContainerCreate(ctx,
 		&container.Config{
 			Image: p.image,
+			Cmd:   dockerCommand(req.Parameters),
 			Env:   []string{"POSTGRES_PASSWORD=test", "POSTGRES_DB=postgres"},
 		},
 		&container.HostConfig{
@@ -160,6 +179,21 @@ func (p *dockerservice) ensureNetwork(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// dockerCommand returns the postgres command with a -c flag for each set
+// parameter, sorted by name, or nil to keep the image's command.
+func dockerCommand(parameters provider.PGParameters) []string {
+	settings := parameters.Settings()
+	if len(settings) == 0 {
+		return nil
+	}
+	command := []string{"postgres"}
+	for _, name := range slices.Sorted(maps.Keys(settings)) {
+
+		command = append(command, "-c", name+"="+settings[name])
+	}
+	return command
 }
 
 // dockerResources maps the cross-provider ProvisionRequest onto Docker's cgroup

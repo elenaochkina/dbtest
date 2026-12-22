@@ -43,9 +43,9 @@ type Registration interface {
 	// Disruptions returns what the service can do to a cluster provisioned from req.
 	Disruptions(req provider.ProvisionRequest) []provider.Disruption
 
-	// Parameters lists the Postgres parameters the service sets when it
+	// PGParameters lists the Postgres parameters the service sets when it
 	// creates a database.
-	Parameters() []string
+	PGParameters() []string
 
 	// Build builds the service in c.
 	Build(c cloud.Cloud, tel *telemetry.Telemetry) (DBService, error)
@@ -88,7 +88,7 @@ func Disruptions(name provider.DBServiceName, req provider.ProvisionRequest) []p
 func UnsupportedParameters(name provider.DBServiceName, parameters provider.PGParameters) []string {
 	var supported []string
 	if registration, ok := registeredServices[name]; ok {
-		supported = registration.Parameters()
+		supported = registration.PGParameters()
 	}
 	var unsupported []string
 	for _, parameter := range slices.Sorted(maps.Keys(parameters.Settings())) {

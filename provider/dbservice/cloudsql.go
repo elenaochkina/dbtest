@@ -39,8 +39,8 @@ func (cloudSQLRegistration) Clouds() []provider.CloudName { return []provider.Cl
 
 func (cloudSQLRegistration) SupportsHighAvailability() bool { return true }
 
-// Parameters returns none: Provision does not apply Postgres parameters yet.
-func (cloudSQLRegistration) Parameters() []string { return nil }
+// PGParameters returns none: Provision does not apply Postgres parameters yet.
+func (cloudSQLRegistration) PGParameters() []string { return nil }
 
 // Build builds Cloud SQL in the GCP cloud.
 func (cloudSQLRegistration) Build(c cloud.Cloud, tel *telemetry.Telemetry) (DBService, error) {
