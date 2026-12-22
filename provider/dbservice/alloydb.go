@@ -39,8 +39,7 @@ func (alloyDBRegistration) Clouds() []provider.CloudName { return []provider.Clo
 
 func (alloyDBRegistration) SupportsHighAvailability() bool { return true }
 
-// PGParameters lists the parameters AlloyDB accepts as database flags: every
-// parameter PGParameters sets except synchronous_commit.
+// PGParameters lists the parameters AlloyDB applies from database flags.
 func (alloyDBRegistration) PGParameters() []string {
 	return []string{
 		"shared_buffers",
@@ -48,7 +47,6 @@ func (alloyDBRegistration) PGParameters() []string {
 		"work_mem",
 		"maintenance_work_mem",
 		"max_connections",
-		"max_wal_size",
 		"checkpoint_timeout",
 		"wal_compression",
 		"random_page_cost",
