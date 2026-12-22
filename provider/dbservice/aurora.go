@@ -38,6 +38,9 @@ func (auroraRegistration) Clouds() []provider.CloudName { return []provider.Clou
 
 func (auroraRegistration) SupportsHighAvailability() bool { return true }
 
+// Parameters returns none: Provision does not apply Postgres parameters yet.
+func (auroraRegistration) Parameters() []string { return nil }
+
 // Build builds Aurora in the AWS cloud.
 func (auroraRegistration) Build(c cloud.Cloud, tel *telemetry.Telemetry) (DBService, error) {
 	awsCloud, ok := c.(*awscloud.AWSCloud)

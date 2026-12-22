@@ -38,6 +38,9 @@ func (dockerRegistration) Clouds() []provider.CloudName { return []provider.Clou
 
 func (dockerRegistration) SupportsHighAvailability() bool { return false }
 
+// Parameters returns none: Provision does not apply Postgres parameters yet.
+func (dockerRegistration) Parameters() []string { return nil }
+
 // Build builds Postgres in Docker on the local cloud.
 func (dockerRegistration) Build(c cloud.Cloud, tel *telemetry.Telemetry) (DBService, error) {
 	local, ok := c.(*localcloud.LocalCloud)

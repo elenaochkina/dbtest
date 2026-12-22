@@ -39,6 +39,9 @@ func (alloyDBRegistration) Clouds() []provider.CloudName { return []provider.Clo
 
 func (alloyDBRegistration) SupportsHighAvailability() bool { return true }
 
+// Parameters returns none: Provision does not apply Postgres parameters yet.
+func (alloyDBRegistration) Parameters() []string { return nil }
+
 // Build builds AlloyDB in the GCP cloud.
 func (alloyDBRegistration) Build(c cloud.Cloud, tel *telemetry.Telemetry) (DBService, error) {
 	gcpCloud, ok := c.(*gcpcloud.GCPCloud)

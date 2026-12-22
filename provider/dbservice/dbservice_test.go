@@ -55,6 +55,7 @@ func (testRegistration) Disruptions(req provider.ProvisionRequest) []provider.Di
 	}
 	return []provider.Disruption{provider.Restart}
 }
+func (testRegistration) Parameters() []string { return []string{"max_wal_size", "work_mem"} }
 func (testRegistration) Build(cloud.Cloud, *telemetry.Telemetry) (DBService, error) {
 	return testService{}, nil
 }
@@ -115,6 +116,25 @@ func TestDisruptionsFollowRequest(t *testing.T) {
 	}
 	if got := Disruptions("test-missing", provider.ProvisionRequest{}); got != nil {
 		t.Errorf("unknown service: %v, want none", got)
+	}
+}
+
+func TestUnsupportedParametersListsSetParametersTheServiceDoesNotSet(t *testing.T) {
+	register("test-parameters", "test-cloud-parameters")
+
+	if got := UnsupportedParameters("test-parameters", provider.PGParameters{}); got != nil {
+		t.Errorf("no parameters set: %v, want none", got)
+	}
+	supported := provider.PGParameters{MaxWALSizeMiB: 4096, WorkMemKiB: 65536}
+	if got := UnsupportedParameters("test-parameters", supported); got != nil {
+		t.Errorf("supported parameters: %v, want none", got)
+	}
+	mixed := provider.PGParameters{MaxWALSizeMiB: 4096, SharedBuffersMiB: 1024, MaxConnections: 600}
+	if got, want := UnsupportedParameters("test-parameters", mixed), []string{"max_connections", "shared_buffers"}; !slices.Equal(got, want) {
+		t.Errorf("mixed parameters: %v, want %v", got, want)
+	}
+	if got, want := UnsupportedParameters("test-missing", supported), []string{"max_wal_size", "work_mem"}; !slices.Equal(got, want) {
+		t.Errorf("unknown service: %v, want %v", got, want)
 	}
 }
 

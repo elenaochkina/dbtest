@@ -37,6 +37,9 @@ func (rdsRegistration) Clouds() []provider.CloudName { return []provider.CloudNa
 
 func (rdsRegistration) SupportsHighAvailability() bool { return true }
 
+// Parameters returns none: Provision does not apply Postgres parameters yet.
+func (rdsRegistration) Parameters() []string { return nil }
+
 // Build builds RDS in the AWS cloud.
 func (rdsRegistration) Build(c cloud.Cloud, tel *telemetry.Telemetry) (DBService, error) {
 	awsCloud, ok := c.(*awscloud.AWSCloud)

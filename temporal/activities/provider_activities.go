@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/elenaochkina/dbtest/provider"
 	"github.com/elenaochkina/dbtest/provider/cloud"
@@ -120,15 +121,22 @@ func (a *ProviderActivities) SwitchoverReadiness(ctx context.Context, input Swit
 	return p.SwitchoverReadiness(ctx, input.Cluster)
 }
 
-// CheckSupported reports whether the service runs in the cloud and supports the
-// disruption, from the registries alone, before anything is provisioned. An
-// empty disruption checks only the cloud.
+// CheckSupported reports whether the service runs in the cloud, sets the
+// requested Postgres parameters and supports the disruption, from the
+// registries alone, before anything is provisioned. An empty disruption skips
+// the disruption check.
 func (a *ProviderActivities) CheckSupported(ctx context.Context, input CheckSupportedInput) error {
-	// Retrying cannot change either answer.
+	// Retrying cannot change any answer.
 	if !cloud.Supports(input.Cloud, input.Provider) {
 		return temporal.NewNonRetryableApplicationError(
 			fmt.Sprintf("%s does not run in %s", input.Provider, input.Cloud),
 			"UnsupportedCloud", nil,
+		)
+	}
+	if unsupported := dbservice.UnsupportedParameters(input.Provider, input.Request.Parameters); len(unsupported) > 0 {
+		return temporal.NewNonRetryableApplicationError(
+			fmt.Sprintf("%s cannot set Postgres parameters %s", input.Provider, strings.Join(unsupported, ", ")),
+			"UnsupportedParameter", nil,
 		)
 	}
 	if input.Disruption == "" {
