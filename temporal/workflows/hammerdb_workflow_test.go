@@ -11,6 +11,7 @@ import (
 	"github.com/elenaochkina/dbtest/temporal/activities"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/mock"
+	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 )
 
@@ -21,7 +22,8 @@ func benchEnv(t *testing.T) *testsuite.TestWorkflowEnvironment {
 	return env
 }
 
-// databaseEnv mocks every activity of withDatabase.
+// databaseEnv mocks every activity of withDatabase. CheckPGParameters fails
+// when the request sets a parameter.
 func databaseEnv(runner activities.ResolvedRunner) *testsuite.TestWorkflowEnvironment {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
@@ -35,6 +37,13 @@ func databaseEnv(runner activities.ResolvedRunner) *testsuite.TestWorkflowEnviro
 	env.OnActivity("EndRun", mock.Anything, mock.Anything).Return(nil)
 	env.OnActivity("Provision", mock.Anything, mock.Anything).Return(provider.ClusterInfo{}, nil)
 	env.OnActivity("WaitForReady", mock.Anything, mock.Anything).Return(nil)
+	env.OnActivity("CheckPGParameters", mock.Anything, mock.Anything).Return(
+		func(_ context.Context, input activities.CheckPGParametersInput) error {
+			if len(input.Parameters.Settings()) > 0 {
+				return temporal.NewNonRetryableApplicationError("not applied", "ParameterNotApplied", nil)
+			}
+			return nil
+		})
 	env.OnActivity("Deprovision", mock.Anything, mock.Anything).Return(nil)
 	return env
 }
@@ -94,4 +103,18 @@ func TestHammerDBWorkflowRejectsConfig(t *testing.T) {
 	if env.GetWorkflowError() == nil {
 		t.Fatal("workflow accepted a 30s duration")
 	}
+}
+
+func TestHammerDBWorkflowStopsWhenParametersAreNotApplied(t *testing.T) {
+	env := benchEnv(t)
+	cfg := hammerDBConfig
+	cfg.Request.Parameters = provider.PGParameters{SharedBuffersMiB: 1024}
+
+	env.ExecuteWorkflow(HammerDBWorkflow, cfg)
+	var applicationError *temporal.ApplicationError
+	if err := env.GetWorkflowError(); !errors.As(err, &applicationError) || applicationError.Type() != "ParameterNotApplied" {
+		t.Fatalf("err = %v, want ParameterNotApplied", err)
+	}
+	env.AssertNotCalled(t, "StartBench", mock.Anything, mock.Anything)
+	env.AssertCalled(t, "Deprovision", mock.Anything, mock.Anything)
 }

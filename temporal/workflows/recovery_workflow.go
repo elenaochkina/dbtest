@@ -129,6 +129,14 @@ func RecoveryWorkflow(ctx workflow.Context, cfg RecoveryWorkflowConfig) (err err
 	}
 	end.ReadyAt = workflow.Now(ctx)
 
+	if err = workflow.ExecuteActivity(ctx, prov.CheckPGParameters, activities.CheckPGParametersInput{
+		Cloud:      cfg.Cloud,
+		Cluster:    cluster,
+		Parameters: cfg.Request.Parameters,
+	}).Get(ctx, nil); err != nil {
+		return err
+	}
+
 	// Seeding finishes before the prober starts
 	if err = workflow.ExecuteActivity(ctx, harn.InitializeBenchContainer, activities.BenchContainerInput{
 		Cloud:    cfg.Cloud,
