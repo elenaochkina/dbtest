@@ -24,37 +24,6 @@ type singleBenchmark struct {
 	hammerdb  workflows.HammerDBWorkflowConfig
 }
 
-// defaultPgbench returns the pgbench workflow input the form starts from.
-func defaultPgbench() workflows.PgbenchWorkflowConfig {
-	return workflows.PgbenchWorkflowConfig{
-		Cloud:             provider.Local,
-		Provider:          provider.Docker,
-		Request:           defaultRequest(provider.Docker),
-		Workload:          "tpcb-like",
-		WorkloadVariables: map[string]int{"scale": 200},
-		Clients:           []int{8, 32, 128, 256, 512},
-		Repetitions:       1,
-		RampUp:            30 * time.Second,
-		Duration:          10 * time.Minute,
-		BuildTimeout:      time.Hour,
-	}
-}
-
-// defaultHammerDB returns the hammerdb workflow input the form starts from.
-func defaultHammerDB() workflows.HammerDBWorkflowConfig {
-	return workflows.HammerDBWorkflowConfig{
-		Cloud:        provider.Local,
-		Provider:     provider.Docker,
-		Request:      defaultRequest(provider.Docker),
-		Warehouses:   32,
-		VirtualUsers: 16,
-		Repetitions:  3,
-		RampUp:       2 * time.Minute,
-		Duration:     5 * time.Minute,
-		BuildTimeout: time.Hour,
-	}
-}
-
 // defaultSingleBenchmark returns pgbench on local Docker with both tools' defaults.
 func defaultSingleBenchmark() singleBenchmark {
 	return singleBenchmark{
@@ -62,8 +31,8 @@ func defaultSingleBenchmark() singleBenchmark {
 		dbService: provider.Docker,
 		request:   defaultRequest(provider.Docker),
 		tool:      "pgbench",
-		pgbench:   defaultPgbench(),
-		hammerdb:  defaultHammerDB(),
+		pgbench:   workflows.DefaultPgbenchConfig(),
+		hammerdb:  workflows.DefaultHammerDBConfig(),
 	}
 }
 

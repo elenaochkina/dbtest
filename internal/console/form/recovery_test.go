@@ -28,7 +28,7 @@ func TestRecoveryFormDockerSkipsHighAvailability(t *testing.T) {
 		t.Fatalf("step = %q, want disruption", recoveryFormOf(t, current).step)
 	}
 	started, _ := startRecoveryWithKeys(t, "enter", "enter", "enter", "enter", "enter", "enter")
-	if len(started) != 1 || started[0] != defaultRecovery() {
+	if len(started) != 1 || started[0] != workflows.DefaultRecoveryConfig() {
 		t.Fatalf("started %+v, want one docker crash recovery", started)
 	}
 }
@@ -119,7 +119,7 @@ func TestRecoveryFormStartsCustomSize(t *testing.T) {
 		"enter", // scale
 		"enter", // confirm
 	)
-	want := defaultRecovery()
+	want := workflows.DefaultRecoveryConfig()
 	want.Repetitions = 5
 	want.Request.VCPU = 0.5
 	want.Request.MemoryMiB = 1536

@@ -8,6 +8,7 @@ import (
 
 	"github.com/elenaochkina/dbtest/internal/service"
 	"github.com/elenaochkina/dbtest/provider"
+	"github.com/elenaochkina/dbtest/temporal/workflows"
 )
 
 // startSingleBenchmarkWithKeys opens the single benchmark form from the
@@ -53,8 +54,8 @@ func TestSingleBenchmarkStartsPgbenchDefaults(t *testing.T) {
 	// warm-up, duration, build timeout, size, confirm
 	started, _ := startSingleBenchmarkWithKeys(t, "enter", "enter", "enter", "enter", "enter", "enter",
 		"enter", "enter", "enter", "enter", "enter", "enter")
-	if len(started) != 1 || started[0].Name != "pgbench" || !reflect.DeepEqual(started[0].Config, defaultPgbench()) {
-		t.Fatalf("started %+v, want pgbench with %+v", started, defaultPgbench())
+	if len(started) != 1 || started[0].Name != "pgbench" || !reflect.DeepEqual(started[0].Config, workflows.DefaultPgbenchConfig()) {
+		t.Fatalf("started %+v, want pgbench with %+v", started, workflows.DefaultPgbenchConfig())
 	}
 }
 
@@ -63,8 +64,8 @@ func TestSingleBenchmarkStartsHammerDBDefaults(t *testing.T) {
 	// warm-up, duration, build timeout, size, confirm
 	started, _ := startSingleBenchmarkWithKeys(t, "enter", "enter", "down", "enter", "enter", "enter",
 		"enter", "enter", "enter", "enter", "enter", "enter")
-	if len(started) != 1 || started[0].Name != "hammerdb" || started[0].Config != defaultHammerDB() {
-		t.Fatalf("started %+v, want hammerdb with %+v", started, defaultHammerDB())
+	if len(started) != 1 || started[0].Name != "hammerdb" || started[0].Config != workflows.DefaultHammerDBConfig() {
+		t.Fatalf("started %+v, want hammerdb with %+v", started, workflows.DefaultHammerDBConfig())
 	}
 }
 
@@ -72,7 +73,7 @@ func TestSingleBenchmarkCopiesDatabaseIntoTheTool(t *testing.T) {
 	// gcp, alloydb, high availability yes, hammerdb, then its defaults
 	started, _ := startSingleBenchmarkWithKeys(t, "up", "enter", "enter", "down", "enter", "down", "enter",
 		"enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter")
-	want := defaultHammerDB()
+	want := workflows.DefaultHammerDBConfig()
 	want.Cloud, want.Provider, want.Request = provider.GCP, provider.AlloyDB, defaultRequest(provider.AlloyDB)
 	want.Request.HighAvailability = true
 	if len(started) != 1 || started[0].Cloud != provider.GCP || started[0].Config != want {
@@ -85,7 +86,7 @@ func TestSingleBenchmarkStartsChosenHammerDBLoad(t *testing.T) {
 		"6", "4", "enter", // warehouses
 		"3", "2", "enter", // virtual users
 		"enter", "enter", "enter", "enter", "enter", "enter")
-	want := defaultHammerDB()
+	want := workflows.DefaultHammerDBConfig()
 	want.Warehouses, want.VirtualUsers = 64, 32
 	if len(started) != 1 || started[0].Config != want {
 		t.Fatalf("started %+v, want %+v", started, want)
