@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -105,6 +106,10 @@ type ContainerInput struct {
 	Cloud  provider.CloudName
 	Runner harness.RunnerName
 	Handle harness.Handle
+	// Progress publishes a single pgbench run's 5-second TPS while it runs.
+	Progress bool
+	// Trials publishes a peak search's trials as each one ends.
+	Trials bool
 }
 
 // HarnessActivities run the containers a measurement needs: the prober that
@@ -273,7 +278,9 @@ func (a *HarnessActivities) StartBench(ctx context.Context, input BenchContainer
 }
 
 // WaitForBenchResult polls the bench container until it exits, heartbeating on
-// each poll, then collects and parses its result line. It never starts a
+// each poll, then collects and parses its result line. With input.Progress
+// or input.Trials it polls every 10 seconds instead of 15 and publishes the
+// pgbench progress or finished trials on each poll. It never starts a
 // container, so a retry attaches to the same one.
 func (a *HarnessActivities) WaitForBenchResult(ctx context.Context, input ContainerInput) (BenchResult, error) {
 	r, err := a.runner(input.Cloud, input.Runner)
@@ -289,10 +296,15 @@ func (a *HarnessActivities) WaitForBenchResult(ctx context.Context, input Contai
 		if exited {
 			break
 		}
+		interval := 15 * time.Second
+		if input.Progress || input.Trials {
+			a.publishLive(ctx, r, input)
+			interval = 10 * time.Second
+		}
 		select {
 		case <-ctx.Done():
 			return BenchResult{}, ctx.Err()
-		case <-time.After(15 * time.Second):
+		case <-time.After(interval):
 		}
 	}
 
@@ -316,6 +328,106 @@ func (a *HarnessActivities) WaitForBenchResult(ctx context.Context, input Contai
 		)
 	}
 	return res, nil
+}
+
+// publishLive reads the last minute of bench output and, as input asks, sets
+// the TPS metric from its newest pgbench progress line and the trial metric
+// of each trial line in it. A failed read is logged and skipped.
+func (a *HarnessActivities) publishLive(ctx context.Context, r harness.Runner, input ContainerInput) {
+	if a.tel == nil {
+		return
+	}
+	out, err := r.Output(ctx, input.Handle, time.Now().Add(-time.Minute))
+	if err != nil {
+		a.tel.Logger.Warn("read bench output", slog.Any("error", err))
+		return
+	}
+	workflowID := activity.GetInfo(ctx).WorkflowExecution.ID
+	if input.Progress {
+		if tps, found := lastProgress(out); found {
+			a.tel.Metrics.BenchTPS.WithLabelValues(workflowID).Set(tps)
+		}
+	}
+	if input.Trials {
+		for _, trial := range parseTrials(out) {
+			for _, metric := range []string{"tps", "nopm"} {
+				if value, found := trial.Metrics[metric]; found {
+					a.tel.Metrics.PeakTrialThroughput.WithLabelValues(workflowID,
+						strconv.Itoa(trial.Clients), strconv.FormatBool(trial.Repeat), metric).Set(value)
+				}
+			}
+		}
+	}
+}
+
+// progressLine matches pgbench's progress line.
+var progressLine = regexp.MustCompile(`progress: [\d.]+ s, ([\d.]+) tps`)
+
+// lastProgress returns the TPS of the newest pgbench progress line in bench
+// output, and whether there is one.
+func lastProgress(out []byte) (float64, bool) {
+	matches := progressLine.FindAllSubmatch(out, -1)
+	if len(matches) == 0 {
+		return 0, false
+	}
+	value, err := strconv.ParseFloat(string(matches[len(matches)-1][1]), 64)
+	return value, err == nil
+}
+
+// PublishOutages reads the probe output so far and sets the downtime metric of
+// each outage the probe logged as ended. A failed read is logged and skipped.
+func (a *HarnessActivities) PublishOutages(ctx context.Context, input ContainerInput) error {
+	if a.tel == nil {
+		return nil
+	}
+	r, err := a.runner(input.Cloud, input.Runner)
+	if err != nil {
+		return err
+	}
+	out, err := r.Output(ctx, input.Handle, time.Time{})
+	if err != nil {
+		a.tel.Logger.Warn("read probe output", slog.Any("error", err))
+		return nil
+	}
+	workflowID := activity.GetInfo(ctx).WorkflowExecution.ID
+	for number, downMs := range parseOutages(out) {
+		a.tel.Metrics.RecoveryDowntime.WithLabelValues(workflowID, strconv.Itoa(number+1)).Set(downMs / 1000)
+	}
+	return nil
+}
+
+// outageEnded matches the probe's log line for an ended outage.
+var outageEnded = regexp.MustCompile(`outage ended.*down_ms=([0-9.]+)`)
+
+// parseOutages returns the downtime in milliseconds of each ended outage in
+// probe output, in order.
+func parseOutages(out []byte) []float64 {
+	var downtimes []float64
+	for _, match := range outageEnded.FindAllSubmatch(out, -1) {
+		if downMs, err := strconv.ParseFloat(string(match[1]), 64); err == nil {
+			downtimes = append(downtimes, downMs)
+		}
+	}
+	return downtimes
+}
+
+// parseTrials returns the trial lines in bench output, in order.
+func parseTrials(out []byte) []BenchTrial {
+	var trials []BenchTrial
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "{") {
+			continue
+		}
+		var trial struct {
+			Phase string `json:"phase"`
+			BenchTrial
+		}
+		if json.Unmarshal([]byte(line), &trial) == nil && trial.Phase == "trial" {
+			trials = append(trials, trial.BenchTrial)
+		}
+	}
+	return trials
 }
 
 // StopBench terminates the bench container and succeeds once it has exited.

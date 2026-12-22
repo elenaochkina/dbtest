@@ -25,6 +25,8 @@ func newTestModel() model {
 			{name: "temporal", state: service.StateStarting},
 			{name: "telemetry", state: service.StateStarting},
 			{name: "worker", state: service.StateStarting},
+			{name: "grafana", state: service.StateStarting},
+			{name: "prometheus", state: service.StateStarting},
 		},
 		retry:  func() {},
 		clouds: []cloudStatus{{name: provider.AWS}, {name: provider.Local}},
@@ -206,8 +208,8 @@ func TestServiceStateIsStored(t *testing.T) {
 func TestStatusShowsOneLinePerDetailLine(t *testing.T) {
 	current := send(newTestModel(), service.Event{Name: "temporal", State: service.StateUp, Detail: "API\tlocalhost:7233\nUI\thttp://localhost:8233"})
 	lines := current.statusLines()
-	if len(lines) != 7 {
-		t.Fatalf("got %d status lines, want 7", len(lines))
+	if len(lines) != 9 {
+		t.Fatalf("got %d status lines, want 9", len(lines))
 	}
 	for index, want := range [][2]string{{"temporal API", "localhost:7233"}, {"temporal UI", "http://localhost:8233"}} {
 		if line := lines[1+index]; !strings.HasPrefix(line, want[0]+" ") || !strings.HasSuffix(line, " "+want[1]) {
@@ -264,15 +266,15 @@ func TestRenderTooSmall(t *testing.T) {
 func TestCloudRowsShowCheckingThenResult(t *testing.T) {
 	current := newTestModel()
 	for index, name := range []string{"aws ", "local "} {
-		if line := current.statusLines()[4+index]; !strings.HasPrefix(line, name) || !strings.Contains(line, "checking") {
-			t.Fatalf("line %d = %q, want %s checking", 4+index, line, name)
+		if line := current.statusLines()[6+index]; !strings.HasPrefix(line, name) || !strings.Contains(line, "checking") {
+			t.Fatalf("line %d = %q, want %s checking", 6+index, line, name)
 		}
 	}
 	current = send(current, cloudStatusMsg{name: provider.AWS, status: provider.Status{State: provider.StateNeedsLogin, Detail: "token expired"}})
-	if line := current.statusLines()[4]; !strings.Contains(line, "needs login") || !strings.HasSuffix(line, " token expired") {
+	if line := current.statusLines()[6]; !strings.Contains(line, "needs login") || !strings.HasSuffix(line, " token expired") {
 		t.Fatalf("aws line = %q, want needs login and the detail", line)
 	}
-	if line := current.statusLines()[5]; !strings.Contains(line, "checking") {
+	if line := current.statusLines()[7]; !strings.Contains(line, "checking") {
 		t.Fatalf("local line = %q, want still checking", line)
 	}
 }

@@ -38,7 +38,20 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 			provider   TEXT         NOT NULL,
 			started_at TIMESTAMPTZ  NOT NULL DEFAULT now(),
 			ended_at   TIMESTAMPTZ,
-			passed     BOOLEAN
+			passed     BOOLEAN,
+			workflow_id          TEXT,
+			region               TEXT,
+			instance_class       TEXT,
+			vcpu                 FLOAT8,
+			memory_mib           INT,
+			disk_gib             INT,
+			postgres_version     TEXT,
+			high_availability    BOOLEAN,
+			repetitions          INT,
+			provision_started_at TIMESTAMPTZ,
+			ready_at             TIMESTAMPTZ,
+			delete_started_at    TIMESTAMPTZ,
+			deleted_at           TIMESTAMPTZ
 		)
 	`)
 	if err != nil {

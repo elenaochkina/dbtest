@@ -134,6 +134,7 @@ func (p *dockerservice) Provision(ctx context.Context, req provider.ProvisionReq
 		PublicConnInfo:  publicConnInfo(hostPort),
 		PrivateConnInfo: privateConnInfo(name),
 		Password:        "test",
+		Region:          "local",
 	}, nil
 }
 
@@ -265,6 +266,8 @@ func (p *dockerservice) Disrupt(ctx context.Context, cluster provider.ClusterInf
 		PublicConnInfo:  publicConnInfo(hostPort),
 		PrivateConnInfo: cluster.PrivateConnInfo,
 		Password:        cluster.Password,
+		Region:          cluster.Region,
+		InstanceClass:   cluster.InstanceClass,
 	}, nil
 }
 

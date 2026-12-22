@@ -29,6 +29,8 @@ type ClusterInfo struct {
 	PublicConnInfo  PGConnInfo // how the worker reaches the database
 	PrivateConnInfo PGConnInfo // a sibling container reaches the same database.
 	Password        string     // rendered into a DSN at connect time, never persisted
+	Region          string     // where the service created the database
+	InstanceClass   string     // the instance class, tier or size the service chose
 }
 
 type ProvisionRequest struct {
