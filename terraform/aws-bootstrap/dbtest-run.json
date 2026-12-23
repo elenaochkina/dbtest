@@ -7,7 +7,8 @@
       "Action": [
         "rds:DescribeDBInstances",
         "rds:DescribeDBClusters",
-        "rds:DescribeDBEngineVersions"
+        "rds:DescribeDBEngineVersions",
+        "rds:DescribeDBParameterGroups"
       ],
       "Resource": "*"
     },
@@ -29,6 +30,17 @@
       ]
     },
     {
+      "Sid": "ManageTestParameterGroups",
+      "Effect": "Allow",
+      "Action": [
+        "rds:CreateDBParameterGroup",
+        "rds:ModifyDBParameterGroup",
+        "rds:DeleteDBParameterGroup",
+        "rds:AddTagsToResource"
+      ],
+      "Resource": "arn:aws:rds:*:*:pg:dbtest-*"
+    },
+    {
       "Sid": "UseTestDatabaseSettings",
       "Effect": "Allow",
       "Action": [
@@ -37,6 +49,7 @@
       ],
       "Resource": [
         "arn:aws:rds:*:*:subgrp:dbtest-*",
+        "arn:aws:rds:*:*:pg:dbtest-*",
         "arn:aws:rds:*:*:pg:default.*",
         "arn:aws:rds:*:*:cluster-pg:default.*",
         "arn:aws:rds:*:*:og:default:*"
