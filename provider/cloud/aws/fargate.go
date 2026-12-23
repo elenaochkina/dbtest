@@ -426,8 +426,8 @@ func stopReason(task *ecstypes.Task) string {
 func isMissing(err error) bool {
 	var notFound *ecstypes.ResourceNotFoundException
 	var invalid *ecstypes.InvalidParameterException
-	return errors.As(err, &notFound) || errors.As(err, &invalid) ||
-		strings.Contains(err.Error(), "ResourceNotFoundException")
+	return err != nil && (errors.As(err, &notFound) || errors.As(err, &invalid) ||
+		strings.Contains(err.Error(), "ResourceNotFoundException"))
 }
 
 func pause(ctx context.Context, d time.Duration) error {

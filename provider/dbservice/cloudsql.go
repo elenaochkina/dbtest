@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,6 +40,24 @@ func (cloudSQLRegistration) Name() provider.DBServiceName { return provider.Clou
 func (cloudSQLRegistration) Clouds() []provider.CloudName { return []provider.CloudName{provider.GCP} }
 
 func (cloudSQLRegistration) SupportsHighAvailability() bool { return true }
+
+// PGParameters lists the parameters Cloud SQL accepts as database flags: every
+// parameter PGParameters sets except synchronous_commit.
+func (cloudSQLRegistration) PGParameters() []string {
+	return []string{
+		"shared_buffers",
+		"effective_cache_size",
+		"work_mem",
+		"maintenance_work_mem",
+		"max_connections",
+		"max_wal_size",
+		"checkpoint_timeout",
+		"wal_compression",
+		"random_page_cost",
+		"autovacuum_vacuum_cost_limit",
+		"autovacuum_vacuum_scale_factor",
+	}
+}
 
 // Build builds Cloud SQL in the GCP cloud.
 func (cloudSQLRegistration) Build(c cloud.Cloud, tel *telemetry.Telemetry) (DBService, error) {
@@ -162,6 +182,7 @@ func (p *cloudsqlservice) create(ctx context.Context, req provider.ProvisionRequ
 			DataDiskType:     "PD_SSD",
 			DataDiskSizeGb:   cloudSQLDiskGiB(req),
 			UserLabels:       map[string]string{"dbtest": "true"},
+			DatabaseFlags:    cloudSQLPGParameters(req.PGParameters),
 			IpConfiguration: &sqladmin.IpConfiguration{
 				Ipv4Enabled:        true,
 				PrivateNetwork:     fmt.Sprintf("projects/%s/global/networks/%s", p.project, p.cfg.network),
@@ -209,6 +230,17 @@ func cloudSQLAddresses(inst *sqladmin.DatabaseInstance) (publicIP, privateIP str
 		}
 	}
 	return publicIP, privateIP
+}
+
+// cloudSQLPGParameters returns the set Postgres parameters as database flags,
+// sorted by name.
+func cloudSQLPGParameters(parameters provider.PGParameters) []*sqladmin.DatabaseFlags {
+	settings := parameters.Settings()
+	var flags []*sqladmin.DatabaseFlags
+	for _, name := range slices.Sorted(maps.Keys(settings)) {
+		flags = append(flags, &sqladmin.DatabaseFlags{Name: name, Value: settings[name]})
+	}
+	return flags
 }
 
 // resolveCloudSQLTier builds a db-custom-<vCPU>-<MiB> tier from req, unless override is set.

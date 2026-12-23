@@ -38,6 +38,22 @@ func (auroraRegistration) Clouds() []provider.CloudName { return []provider.Clou
 
 func (auroraRegistration) SupportsHighAvailability() bool { return true }
 
+// PGParameters lists the parameters Aurora applies from its DB cluster and DB
+// parameter groups.
+func (auroraRegistration) PGParameters() []string {
+	return []string{
+		"shared_buffers",
+		"effective_cache_size",
+		"work_mem",
+		"maintenance_work_mem",
+		"max_connections",
+		"random_page_cost",
+		"synchronous_commit",
+		"autovacuum_vacuum_cost_limit",
+		"autovacuum_vacuum_scale_factor",
+	}
+}
+
 // Build builds Aurora in the AWS cloud.
 func (auroraRegistration) Build(c cloud.Cloud, tel *telemetry.Telemetry) (DBService, error) {
 	awsCloud, ok := c.(*awscloud.AWSCloud)
@@ -141,6 +157,26 @@ func (p *auroraservice) create(ctx context.Context, req provider.ProvisionReques
 	if len(p.cfg.SecurityGroupIDs) > 0 {
 		input.VpcSecurityGroupIds = p.cfg.SecurityGroupIDs
 	}
+	clusterSettings, instanceSettings := splitAuroraSettings(req.PGParameters.Settings())
+	var instanceParameterGroup *string
+	if len(clusterSettings) > 0 || len(instanceSettings) > 0 {
+		family, err := parameterGroupFamily("aurora-postgresql", req.PostgresVersion)
+		if err != nil {
+			return "", 0, err
+		}
+		if len(clusterSettings) > 0 {
+			if err := createClusterParameterGroup(ctx, p.client, clusterID, family, clusterSettings); err != nil {
+				return "", 0, err
+			}
+			input.DBClusterParameterGroupName = aws.String(clusterID)
+		}
+		if len(instanceSettings) > 0 {
+			if err := createParameterGroup(ctx, p.client, clusterID, family, instanceSettings); err != nil {
+				return "", 0, err
+			}
+			instanceParameterGroup = aws.String(clusterID)
+		}
+	}
 	if _, err := p.client.CreateDBCluster(ctx, input); err != nil {
 		var exists *rdstypes.DBClusterAlreadyExistsFault
 		if !errors.As(err, &exists) {
@@ -155,6 +191,7 @@ func (p *auroraservice) create(ctx context.Context, req provider.ProvisionReques
 			DBClusterIdentifier:  aws.String(clusterID),
 			Engine:               aws.String("aurora-postgresql"),
 			DBInstanceClass:      aws.String(instanceClass),
+			DBParameterGroupName: instanceParameterGroup,
 			PubliclyAccessible:   aws.Bool(p.cfg.Public),
 			Tags:                 tags,
 		})
@@ -167,6 +204,86 @@ func (p *auroraservice) create(ctx context.Context, req provider.ProvisionReques
 	}
 
 	return p.waitForEndpoint(ctx, clusterID, len(instanceIDs))
+}
+
+// splitAuroraSettings splits settings into those Aurora sets for the whole
+// cluster and those it sets for each instance.
+func splitAuroraSettings(settings map[string]string) (cluster, instance map[string]string) {
+	for name, value := range settings {
+		switch name {
+		case "synchronous_commit", "autovacuum_vacuum_cost_limit", "autovacuum_vacuum_scale_factor":
+			if cluster == nil {
+				cluster = map[string]string{}
+			}
+			cluster[name] = value
+		default:
+			if instance == nil {
+				instance = map[string]string{}
+			}
+			instance[name] = value
+		}
+	}
+	return cluster, instance
+}
+
+// createClusterParameterGroup creates the DB cluster parameter group name in
+// family and sets settings in it. A group that already exists is reused.
+func createClusterParameterGroup(ctx context.Context, client *rds.Client, name, family string, settings map[string]string) error {
+	_, err := client.CreateDBClusterParameterGroup(ctx, &rds.CreateDBClusterParameterGroupInput{
+		DBClusterParameterGroupName: aws.String(name),
+		DBParameterGroupFamily:      aws.String(family),
+		Description:                 aws.String("dbtest Postgres parameters for " + name),
+		Tags: []rdstypes.Tag{
+			{Key: aws.String("dbtest"), Value: aws.String("true")},
+		},
+	})
+	var exists *rdstypes.DBParameterGroupAlreadyExistsFault
+	if err != nil && !errors.As(err, &exists) {
+		return fmt.Errorf("create db cluster parameter group: %w", err)
+	}
+	if _, err := client.ModifyDBClusterParameterGroup(ctx, &rds.ModifyDBClusterParameterGroupInput{
+		DBClusterParameterGroupName: aws.String(name),
+		Parameters:                  rdsParameters(settings),
+	}); err != nil {
+		return fmt.Errorf("set db cluster parameter group parameters: %w", err)
+	}
+	return nil
+}
+
+// deleteParameterGroups waits until the cluster is deleted, then deletes the
+// DB cluster and DB parameter groups named after it, if there are any.
+func (p *auroraservice) deleteParameterGroups(ctx context.Context, clusterID string) error {
+	var notFound *rdstypes.DBParameterGroupNotFoundFault
+	_, err := p.client.DescribeDBClusterParameterGroups(ctx, &rds.DescribeDBClusterParameterGroupsInput{
+		DBClusterParameterGroupName: aws.String(clusterID),
+	})
+	if err != nil && !errors.As(err, &notFound) {
+		return fmt.Errorf("describe db cluster parameter group: %w", err)
+	}
+	clusterGroup := err == nil
+	instanceGroup, err := parameterGroupExists(ctx, p.client, clusterID)
+	if err != nil {
+		return err
+	}
+	if !clusterGroup && !instanceGroup {
+		return nil
+	}
+	waiter := rds.NewDBClusterDeletedWaiter(p.client)
+	if err := waiter.Wait(ctx, &rds.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)}, 15*time.Minute); err != nil {
+		return fmt.Errorf("wait for cluster deletion: %w", err)
+	}
+	if clusterGroup {
+		_, err := p.client.DeleteDBClusterParameterGroup(ctx, &rds.DeleteDBClusterParameterGroupInput{
+			DBClusterParameterGroupName: aws.String(clusterID),
+		})
+		if err != nil && !errors.As(err, &notFound) {
+			return fmt.Errorf("delete db cluster parameter group: %w", err)
+		}
+	}
+	if instanceGroup {
+		return deleteParameterGroup(ctx, p.client, clusterID)
+	}
+	return nil
 }
 
 // engineVersion resolves a major version such as "16" to Aurora's default minor.
@@ -268,7 +385,7 @@ func (p *auroraservice) Deprovision(ctx context.Context, clusterID string) error
 	cluster, err := p.describeCluster(ctx, clusterID)
 	var clusterGone *rdstypes.DBClusterNotFoundFault
 	if errors.As(err, &clusterGone) {
-		return nil
+		return p.deleteParameterGroups(ctx, clusterID)
 	}
 	if err != nil {
 		return err
@@ -306,6 +423,9 @@ func (p *auroraservice) Deprovision(ctx context.Context, clusterID string) error
 			return fmt.Errorf("delete db cluster %s: %w", clusterID, ctx.Err())
 		case <-time.After(15 * time.Second):
 		}
+	}
+	if err := p.deleteParameterGroups(ctx, clusterID); err != nil {
+		return err
 	}
 
 	if p.tel != nil {

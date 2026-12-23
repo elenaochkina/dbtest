@@ -1,6 +1,7 @@
 package dbservice
 
 import (
+	"maps"
 	"slices"
 	"testing"
 
@@ -43,5 +44,18 @@ func TestResolveAuroraClass(t *testing.T) {
 	}
 	if got := resolveAuroraClass(provider.ProvisionRequest{}, "db.r7g.large"); got != "db.r7g.large" {
 		t.Errorf("override ignored: %s", got)
+	}
+}
+
+func TestSplitAuroraSettingsSeparatesClusterParameters(t *testing.T) {
+	if cluster, instance := splitAuroraSettings(provider.PGParameters{}.Settings()); cluster != nil || instance != nil {
+		t.Errorf("no parameters set: cluster %v, instance %v, want none", cluster, instance)
+	}
+	cluster, instance := splitAuroraSettings(provider.PGParameters{SharedBuffersMiB: 1024, SynchronousCommit: "off", AutovacuumVacuumCostLimit: 2000}.Settings())
+	if got, want := slices.Sorted(maps.Keys(cluster)), []string{"autovacuum_vacuum_cost_limit", "synchronous_commit"}; !slices.Equal(got, want) {
+		t.Errorf("cluster parameters = %v, want %v", got, want)
+	}
+	if got, want := slices.Sorted(maps.Keys(instance)), []string{"shared_buffers"}; !slices.Equal(got, want) {
+		t.Errorf("instance parameters = %v, want %v", got, want)
 	}
 }

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +38,24 @@ func (rdsRegistration) Name() provider.DBServiceName { return provider.RDS }
 func (rdsRegistration) Clouds() []provider.CloudName { return []provider.CloudName{provider.AWS} }
 
 func (rdsRegistration) SupportsHighAvailability() bool { return true }
+
+// PGParameters lists the parameters RDS applies from a DB parameter group.
+func (rdsRegistration) PGParameters() []string {
+	return []string{
+		"shared_buffers",
+		"effective_cache_size",
+		"work_mem",
+		"maintenance_work_mem",
+		"max_connections",
+		"max_wal_size",
+		"checkpoint_timeout",
+		"wal_compression",
+		"random_page_cost",
+		"synchronous_commit",
+		"autovacuum_vacuum_cost_limit",
+		"autovacuum_vacuum_scale_factor",
+	}
+}
 
 // Build builds RDS in the AWS cloud.
 func (rdsRegistration) Build(c cloud.Cloud, tel *telemetry.Telemetry) (DBService, error) {
@@ -146,6 +166,16 @@ func (p *rdsservice) Provision(ctx context.Context, req provider.ProvisionReques
 	if len(p.cfg.SecurityGroupIDs) > 0 {
 		input.VpcSecurityGroupIds = p.cfg.SecurityGroupIDs
 	}
+	if settings := req.PGParameters.Settings(); len(settings) > 0 {
+		family, err := parameterGroupFamily("postgres", req.PostgresVersion)
+		if err != nil {
+			return provider.ClusterInfo{}, err
+		}
+		if err := createParameterGroup(ctx, p.client, instanceID, family, settings); err != nil {
+			return provider.ClusterInfo{}, err
+		}
+		input.DBParameterGroupName = aws.String(instanceID)
+	}
 
 	if _, err := p.client.CreateDBInstance(ctx, input); err != nil {
 		// A retried attempt finds the instance a prior attempt already created instead of creatong a new one and orphan the previous instance.
@@ -193,6 +223,95 @@ func (p *rdsservice) Provision(ctx context.Context, req provider.ProvisionReques
 		Region:          p.client.Options().Region,
 		InstanceClass:   instanceClass,
 	}, nil
+}
+
+// parameterGroupFamily returns the parameter group family of engine at the
+// major of postgresVersion, such as postgres18.
+func parameterGroupFamily(engine, postgresVersion string) (string, error) {
+	if postgresVersion == "" {
+		return "", fmt.Errorf("%s needs a Postgres version to set Postgres parameters", engine)
+	}
+	major, _, _ := strings.Cut(postgresVersion, ".")
+	return engine + major, nil
+}
+
+// createParameterGroup creates the DB parameter group name in family and sets
+// settings in it. A group that already exists is reused.
+func createParameterGroup(ctx context.Context, client *rds.Client, name, family string, settings map[string]string) error {
+	_, err := client.CreateDBParameterGroup(ctx, &rds.CreateDBParameterGroupInput{
+		DBParameterGroupName:   aws.String(name),
+		DBParameterGroupFamily: aws.String(family),
+		Description:            aws.String("dbtest Postgres parameters for " + name),
+		Tags: []rdstypes.Tag{
+			{Key: aws.String("dbtest"), Value: aws.String("true")},
+		},
+	})
+	var exists *rdstypes.DBParameterGroupAlreadyExistsFault
+	if err != nil && !errors.As(err, &exists) {
+		return fmt.Errorf("create db parameter group: %w", err)
+	}
+	if _, err := client.ModifyDBParameterGroup(ctx, &rds.ModifyDBParameterGroupInput{
+		DBParameterGroupName: aws.String(name),
+		Parameters:           rdsParameters(settings),
+	}); err != nil {
+		return fmt.Errorf("set db parameter group parameters: %w", err)
+	}
+	return nil
+}
+
+// rdsParameters returns settings as RDS parameters sorted by name, applied at
+// the next reboot, which includes the instance's first start.
+func rdsParameters(settings map[string]string) []rdstypes.Parameter {
+	var parameters []rdstypes.Parameter
+	for _, name := range slices.Sorted(maps.Keys(settings)) {
+		parameters = append(parameters, rdstypes.Parameter{
+			ParameterName:  aws.String(name),
+			ParameterValue: aws.String(settings[name]),
+			ApplyMethod:    rdstypes.ApplyMethodPendingReboot,
+		})
+	}
+	return parameters
+}
+
+// parameterGroupExists reports whether the DB parameter group name exists.
+func parameterGroupExists(ctx context.Context, client *rds.Client, name string) (bool, error) {
+	_, err := client.DescribeDBParameterGroups(ctx, &rds.DescribeDBParameterGroupsInput{
+		DBParameterGroupName: aws.String(name),
+	})
+	var notFound *rdstypes.DBParameterGroupNotFoundFault
+	if errors.As(err, &notFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("describe db parameter group: %w", err)
+	}
+	return true, nil
+}
+
+// deleteParameterGroup deletes the DB parameter group name. A missing group is success.
+func deleteParameterGroup(ctx context.Context, client *rds.Client, name string) error {
+	_, err := client.DeleteDBParameterGroup(ctx, &rds.DeleteDBParameterGroupInput{
+		DBParameterGroupName: aws.String(name),
+	})
+	var notFound *rdstypes.DBParameterGroupNotFoundFault
+	if err != nil && !errors.As(err, &notFound) {
+		return fmt.Errorf("delete db parameter group: %w", err)
+	}
+	return nil
+}
+
+// deleteInstanceParameterGroup waits until the instance is deleted, then
+// deletes the DB parameter group named after it, if there is one.
+func (p *rdsservice) deleteInstanceParameterGroup(ctx context.Context, instanceID string) error {
+	exists, err := parameterGroupExists(ctx, p.client, instanceID)
+	if err != nil || !exists {
+		return err
+	}
+	waiter := rds.NewDBInstanceDeletedWaiter(p.client)
+	if err := waiter.Wait(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)}, 15*time.Minute); err != nil {
+		return fmt.Errorf("wait for instance deletion: %w", err)
+	}
+	return deleteParameterGroup(ctx, p.client, instanceID)
 }
 
 // waitForEndpoint polls DescribeDBInstances until the instance reports "available"
@@ -282,6 +401,9 @@ func (p *rdsservice) Deprovision(ctx context.Context, clusterID string) error {
 	}
 	if lastErr != nil {
 		return lastErr
+	}
+	if err := p.deleteInstanceParameterGroup(ctx, clusterID); err != nil {
+		return err
 	}
 	if p.tel != nil {
 		p.tel.Metrics.ProviderDeprovisionTotal.WithLabelValues("rds").Inc()

@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
@@ -23,7 +24,8 @@ type RunConfig struct {
 	DiskGiB          int
 	PostgresVersion  string
 	HighAvailability bool
-	Repetitions      int // 0 for a run without repetitions
+	Repetitions      int               // 0 for a run without repetitions
+	PGParameters     map[string]string // requested Postgres parameters by name, in base units
 }
 
 // RunEnd is what End records: whether the run passed, where and on what the
@@ -53,14 +55,22 @@ type Run struct {
 // ended_at and passed are left NULL until End is called.
 // Call defer run.End(ctx, !t.Failed()) immediately after so the run is always closed.
 func StartRun(ctx context.Context, pool *pgxpool.Pool, cfg RunConfig, tel *telemetry.Telemetry) (*Run, error) {
+	pgParameters := cfg.PGParameters
+	if pgParameters == nil {
+		pgParameters = map[string]string{}
+	}
+	encodedPGParameters, err := json.Marshal(pgParameters)
+	if err != nil {
+		return nil, fmt.Errorf("StartRun: encode pg parameters: %w", err)
+	}
 	var id uuid.UUID
-	err := pool.QueryRow(ctx,
+	err = pool.QueryRow(ctx,
 		`INSERT INTO runs (scenario, seed, cloud, provider, started_at, workflow_id,
-		                   vcpu, memory_mib, disk_gib, postgres_version, high_availability, repetitions)
-		 VALUES ($1, $2, $3, $4, now(), NULLIF($5, ''), $6, $7, $8, NULLIF($9, ''), $10, NULLIF($11, 0))
+		                   vcpu, memory_mib, disk_gib, postgres_version, high_availability, repetitions, pg_parameters)
+		 VALUES ($1, $2, $3, $4, now(), NULLIF($5, ''), $6, $7, $8, NULLIF($9, ''), $10, NULLIF($11, 0), $12)
 		 RETURNING id`,
 		cfg.Scenario, cfg.Seed, cfg.Cloud, cfg.Provider, cfg.WorkflowID,
-		cfg.VCPU, cfg.MemoryMiB, cfg.DiskGiB, cfg.PostgresVersion, cfg.HighAvailability, cfg.Repetitions,
+		cfg.VCPU, cfg.MemoryMiB, cfg.DiskGiB, cfg.PostgresVersion, cfg.HighAvailability, cfg.Repetitions, encodedPGParameters,
 	).Scan(&id)
 	if err != nil {
 		return nil, fmt.Errorf("StartRun: %w", err)

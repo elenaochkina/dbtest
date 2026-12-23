@@ -3,7 +3,10 @@ package dbservice
 import (
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/elenaochkina/dbtest/provider"
 	"github.com/elenaochkina/dbtest/provider/cloud"
 )
@@ -49,5 +52,23 @@ func TestResolveRDSClass(t *testing.T) {
 	}
 	if got := resolveRDSClass(provider.ProvisionRequest{}, "db.r6g.large"); got != "db.r6g.large" {
 		t.Errorf("override ignored: %s", got)
+	}
+}
+
+func TestRDSParametersApplySetParametersAtRebootSortedByName(t *testing.T) {
+	if parameters := rdsParameters(provider.PGParameters{}.Settings()); parameters != nil {
+		t.Errorf("no parameters set: %v, want none", parameters)
+	}
+	settings := provider.PGParameters{SharedBuffersMiB: 1024, MaxWALSizeMiB: 4096, CheckpointTimeout: 15 * time.Minute}.Settings()
+	var got []string
+	for _, parameter := range rdsParameters(settings) {
+		if parameter.ApplyMethod != rdstypes.ApplyMethodPendingReboot {
+			t.Errorf("%s applies %q, want pending-reboot", aws.ToString(parameter.ParameterName), parameter.ApplyMethod)
+		}
+		got = append(got, aws.ToString(parameter.ParameterName)+"="+aws.ToString(parameter.ParameterValue))
+	}
+	want := []string{"checkpoint_timeout=900", "max_wal_size=4096", "shared_buffers=131072"}
+	if !slices.Equal(got, want) {
+		t.Errorf("parameters = %v, want %v", got, want)
 	}
 }

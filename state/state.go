@@ -48,6 +48,7 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 			postgres_version     TEXT,
 			high_availability    BOOLEAN,
 			repetitions          INT,
+			pg_parameters        JSONB        NOT NULL DEFAULT '{}',
 			provision_started_at TIMESTAMPTZ,
 			ready_at             TIMESTAMPTZ,
 			delete_started_at    TIMESTAMPTZ,

@@ -2,8 +2,10 @@ package dbservice
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/elenaochkina/dbtest/provider"
 	"github.com/elenaochkina/dbtest/provider/cloud"
@@ -73,5 +75,16 @@ func TestIsFailoverLease(t *testing.T) {
 	}
 	if isFailoverLease(&googleapi.Error{Code: 400, Message: "invalid instance"}) || isFailoverLease(errors.New("timeout")) {
 		t.Error("other errors recognized as a lease")
+	}
+}
+
+func TestAlloyDBDatabaseFlagsAddSetParametersToPasswordComplexity(t *testing.T) {
+	if got, want := alloyDBDatabaseFlags(provider.PGParameters{}), map[string]string{"password.enforce_complexity": "on"}; !maps.Equal(got, want) {
+		t.Errorf("no parameters set: %v, want %v", got, want)
+	}
+	got := alloyDBDatabaseFlags(provider.PGParameters{SharedBuffersMiB: 1024, CheckpointTimeout: 15 * time.Minute})
+	want := map[string]string{"password.enforce_complexity": "on", "checkpoint_timeout": "900", "shared_buffers": "131072"}
+	if !maps.Equal(got, want) {
+		t.Errorf("flags = %v, want %v", got, want)
 	}
 }

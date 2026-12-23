@@ -182,6 +182,14 @@ func withDatabase(ctx workflow.Context, scenario string, cloud provider.CloudNam
 	}
 	end.ReadyAt = workflow.Now(ctx)
 
+	if err = workflow.ExecuteActivity(ctx, prov.CheckPGParameters, activities.CheckPGParametersInput{
+		Cloud:        cloud,
+		Cluster:      cluster,
+		PGParameters: request.PGParameters,
+	}).Get(ctx, nil); err != nil {
+		return err
+	}
+
 	err = body(database{runID: runID, runner: runner, cluster: cluster})
 	return err
 }

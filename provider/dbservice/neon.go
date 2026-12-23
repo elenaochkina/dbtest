@@ -45,6 +45,9 @@ func (neonRegistration) Clouds() []provider.CloudName { return []provider.CloudN
 
 func (neonRegistration) SupportsHighAvailability() bool { return false }
 
+// PGParameters returns none: Provision does not apply Postgres parameters yet.
+func (neonRegistration) PGParameters() []string { return nil }
+
 // Disruptions returns restart. Neon has no crash or failover.
 func (neonRegistration) Disruptions(provider.ProvisionRequest) []provider.Disruption {
 	return []provider.Disruption{provider.Restart}

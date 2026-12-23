@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -32,6 +33,7 @@ func main() {
 	flag.DurationVar(&cfg.MaxDuration, "max-duration", time.Hour, "stop polling even if nothing stops the probe")
 	ready := flag.Duration("ready", 0, "connect once a second until the database answers or this long passes, then exit")
 	sampling := flag.Duration("sampling", 0, "read the probe counter once a second until it is above 0 or this long passes, then exit")
+	pgParameters := flag.String("pgparameters", "", "print these comma-separated parameters from pg_settings as JSON, then exit")
 	flag.Parse()
 
 	if cfg.DSN == "" {
@@ -48,6 +50,9 @@ func main() {
 	}
 	if *sampling > 0 {
 		os.Exit(waitFor(ctx, cfg.DSN, *sampling, "SELECT seq > 0 FROM dbtest_probe WHERE id = 1", "probe is sampling"))
+	}
+	if *pgParameters != "" {
+		os.Exit(printPGParameters(ctx, cfg.DSN, strings.Split(*pgParameters, ",")))
 	}
 
 	p := probe.New(cfg)
@@ -94,4 +99,23 @@ func waitFor(ctx context.Context, dsn string, limit time.Duration, query, done s
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// printPGParameters reads the named parameters once and prints them as one JSON
+// line. It returns 0 when it printed them and 1 when it could not.
+func printPGParameters(ctx context.Context, dsn string, names []string) int {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	parameters, err := probe.QueryPGParameters(ctx, dsn, names)
+	if err != nil {
+		slog.Error("read pg parameters", "error", err)
+		return 1
+	}
+	payload, err := json.Marshal(parameters)
+	if err != nil {
+		slog.Error("marshal pg parameters", "error", err)
+		return 1
+	}
+	fmt.Println(string(payload))
+	return 0
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/elenaochkina/dbtest/harness"
 	"github.com/elenaochkina/dbtest/provider"
@@ -55,6 +56,7 @@ func (testRegistration) Disruptions(req provider.ProvisionRequest) []provider.Di
 	}
 	return []provider.Disruption{provider.Restart}
 }
+func (testRegistration) PGParameters() []string { return []string{"max_wal_size", "work_mem"} }
 func (testRegistration) Build(cloud.Cloud, *telemetry.Telemetry) (DBService, error) {
 	return testService{}, nil
 }
@@ -115,6 +117,46 @@ func TestDisruptionsFollowRequest(t *testing.T) {
 	}
 	if got := Disruptions("test-missing", provider.ProvisionRequest{}); got != nil {
 		t.Errorf("unknown service: %v, want none", got)
+	}
+}
+
+func TestUnsupportedParametersListsSetParametersTheServiceDoesNotSet(t *testing.T) {
+	register("test-parameters", "test-cloud-parameters")
+
+	if got := UnsupportedParameters("test-parameters", provider.PGParameters{}); got != nil {
+		t.Errorf("no parameters set: %v, want none", got)
+	}
+	supported := provider.PGParameters{MaxWALSizeMiB: 4096, WorkMemKiB: 65536}
+	if got := UnsupportedParameters("test-parameters", supported); got != nil {
+		t.Errorf("supported parameters: %v, want none", got)
+	}
+	mixed := provider.PGParameters{MaxWALSizeMiB: 4096, SharedBuffersMiB: 1024, MaxConnections: 600}
+	if got, want := UnsupportedParameters("test-parameters", mixed), []string{"max_connections", "shared_buffers"}; !slices.Equal(got, want) {
+		t.Errorf("mixed parameters: %v, want %v", got, want)
+	}
+	if got, want := UnsupportedParameters("test-missing", supported), []string{"max_wal_size", "work_mem"}; !slices.Equal(got, want) {
+		t.Errorf("unknown service: %v, want %v", got, want)
+	}
+}
+
+// TestServicesListOnlyParametersPGParametersSets checks each service's list
+// against the names Settings produces, so a misspelled name fails here.
+func TestServicesListOnlyParametersPGParametersSets(t *testing.T) {
+	known := provider.PGParameters{
+		SharedBuffersMiB: 1, EffectiveCacheSizeMiB: 1, WorkMemKiB: 1, MaintenanceWorkMemMiB: 1,
+		MaxConnections: 1, MaxWALSizeMiB: 1, CheckpointTimeout: time.Minute, WALCompression: "lz4",
+		RandomPageCost: 1, SynchronousCommit: "on", AutovacuumVacuumCostLimit: 1, AutovacuumVacuumScaleFactor: 1,
+	}.Settings()
+	for _, name := range []provider.DBServiceName{provider.Docker, provider.CloudSQL, provider.AlloyDB, provider.RDS, provider.Aurora, provider.Neon} {
+		registration, ok := Get(name)
+		if !ok {
+			t.Fatalf("%s is not registered", name)
+		}
+		for _, parameter := range registration.PGParameters() {
+			if _, ok := known[parameter]; !ok {
+				t.Errorf("%s lists %q, which PGParameters does not set", name, parameter)
+			}
+		}
 	}
 }
 
